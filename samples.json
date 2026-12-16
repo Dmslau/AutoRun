@@ -1,0 +1,69 @@
+{
+  "_说明": "测试样本：每个平台固定三首歌，脚本逐条尝试，任何一条能拿到可播放链接就算该平台通过。只选各平台都有版权的 Beyond / 刘德华 作品（海阔天空、光辉岁月、忘情水），不碰版权受限的歌手。id 失效时改这里，或写 samples.local.json 覆盖（格式相同，会追加在后面）。在线取的样本只作为兜底。",
+  "kw": [
+    {
+      "label": "海阔天空(kw)",
+      "musicInfo": { "songmid": "MUSIC_5886682", "name": "海阔天空", "singer": "BEYOND", "albumId": "" }
+    },
+    {
+      "label": "光辉岁月(kw)",
+      "musicInfo": { "songmid": "MUSIC_19534406", "name": "光辉岁月", "singer": "BEYOND", "albumId": "" }
+    },
+    {
+      "label": "忘情水(kw)",
+      "musicInfo": { "songmid": "MUSIC_325771", "name": "忘情水", "singer": "刘德华", "albumId": "" }
+    }
+  ],
+  "kg": [
+    {
+      "label": "海阔天空(kg)",
+      "musicInfo": { "hash": "C41E80A18D1448FA47086372999C7F43", "name": "海阔天空", "singer": "BEYOND", "albumId": "" }
+    },
+    {
+      "label": "光辉岁月(kg)",
+      "musicInfo": { "hash": "BBFE9596615ADE83FF6B117831C45E4D", "name": "光辉岁月", "singer": "BEYOND", "albumId": "" }
+    },
+    {
+      "label": "忘情水(kg)",
+      "musicInfo": { "hash": "04615ACEA3D78B29E140A9C25CF95EDC", "name": "忘情水", "singer": "刘德华", "albumId": "" }
+    }
+  ],
+  "tx": [
+    {
+      "label": "海阔天空(tx)",
+      "musicInfo": { "songmid": "001yS0N33yPm1B", "name": "海阔天空", "singer": "BEYOND", "albumMid": "" }
+    },
+    {
+      "label": "光辉岁月(tx)",
+      "musicInfo": { "songmid": "003JJd7a3kd908", "name": "光辉岁月", "singer": "BEYOND", "albumMid": "" }
+    },
+    {
+      "label": "忘情水(tx)",
+      "musicInfo": { "songmid": "001VNZ7u2BWZhs", "name": "忘情水", "singer": "刘德华", "albumMid": "" }
+    }
+  ],
+  "wy": [
+    {
+      "label": "海阔天空(wy)",
+      "musicInfo": { "songmid": "347230", "name": "海阔天空", "singer": "Beyond", "albumId": "" }
+    },
+    {
+      "label": "光辉岁月(wy)",
+      "musicInfo": { "songmid": "346576", "name": "光辉岁月", "singer": "Beyond", "albumId": "" }
+    },
+    {
+      "label": "忘情水(wy)",
+      "musicInfo": { "songmid": "1438246130", "name": "忘情水", "singer": "刘德华", "albumId": "" }
+    }
+  ],
+  "mg": [
+    {
+      "label": "海阔天空(mg)",
+      "musicInfo": { "copyrightId": "6005751YL8P", "songmid": "1135162566", "name": "海阔天空", "singer": "Beyond" }
+    },
+    {
+      "label": "光辉岁月(mg)",
+      "musicInfo": { "copyrightId": "6005662LKVP", "songmid": "639912", "name": "光辉岁月", "singer": "Beyond" }
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+name: nightly
+
+on:
+  schedule:
+    # 一天两跑，间隔 12 小时（都避开整点的 Actions 高峰）
+    # UTC 19:17 = 北京 03:17，UTC 07:17 = 北京 15:17
+    - cron: '17 19 * * *'
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'count'
+        required: false
+        default: '10'
+      verbose:
+        description: 'verbose log'
+        type: boolean
+        default: false
+
+# 需要写权限才能把结果提交回仓库
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: selftest
+        run: node scripts/self-test.mjs
+
+      - name: fetch and verify
+        env:
+          # 强烈建议在 Settings → Secrets 里加 SOURCE_TOKEN（自建 PAT）
+          # 没配时会退回内置的 GITHUB_TOKEN，配额小、也更容易触发限流
+          SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_COUNT: ${{ github.event.inputs.target || '10' }}
+          VERBOSE: ${{ github.event.inputs.verbose }}
+          TEST_CONCURRENCY: '12'
+          PLATFORM_CONCURRENCY: '4'
+          MAX_REPOS: '80'
+          MAX_FILES_PER_REPO: '20'
+          MAX_COMMIT_LOOKUPS: '900'
+          MAX_CANDIDATES: '150'
+        run: node scripts/main.mjs
+
+      - name: commit
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A sources index.json links.txt 2>/dev/null || git add -A
+          if git diff --cached --quiet; then
+            echo 'no changes'
+          else
+            git commit -m "update $(date -u '+%Y-%m-%d %H:%M UTC')"
+            git push
+          fi
+
+      - name: summary
+        if: always()
+        run: |
+          echo "### links" >> $GITHUB_STEP_SUMMARY
+          if [ -f links.txt ]; then
+            echo '```text' >> $GITHUB_STEP_SUMMARY
+            cat links.txt >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+          else
+            echo 'nothing' >> $GITHUB_STEP_SUMMARY
+          fi

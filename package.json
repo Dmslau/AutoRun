@@ -1,0 +1,14 @@
+{
+  "name": "nightly-links",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node scripts/self-test.mjs",
+    "update": "node scripts/main.mjs",
+    "update:dry": "node scripts/main.mjs --dry-run --verbose"
+  }
+}
