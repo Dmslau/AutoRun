@@ -5,12 +5,12 @@ const UPDATE_ENABLE = true
 
 const { EVENT_NAMES, request, on, send, env, version: LX_VERSION } = globalThis.lx
 
-const MUSIC_QUALITY = JSON.parse('{"kw":["128k","320k","flac","flac24bit"],"tx":["128k","320k","flac","flac24bit"],"kg":["128k","320k","flac","flac24bit"],"wy":["128k","320k","flac","flac24bit"],"mg":["128k","320k","flac","flac24bit"],"xm":["128k","320k"],"ytb":["128k","320k"],"bili":["128k","320k"],"qs":["128k","320k","flac"]}')
+const MUSIC_QUALITY = JSON.parse('{"kw":["128k","320k","flac","flac24bit"],"tx":["128k","320k","flac","flac24bit"],"wy":["128k","320k","flac","flac24bit"],"mg":["128k","320k"],"qs":["128k","320k"],"bili":["128k","320k"],"ytb":["128k"],"xm":["128k","320k"],"kg":["128k","320k","flac","flac24bit"]}')
 const MUSIC_SOURCE = Object.keys(MUSIC_QUALITY)
 
 const API_BASE = 'https://23.254.145.153'
 
-const API_SERVERS = JSON.parse('["https://23.254.145.153","http://23.254.145.153"]')
+const API_SERVERS = JSON.parse('["https://23.254.145.153","http://23.254.145.153","http://103.79.184.97:3010","http://206.187.222.10:3010"]')
 const CARD_KEY = '6C1F-53W0-GRKI-EVFG'
 
 const log = {
@@ -68,19 +68,7 @@ const httpFetch = (url, options) => {
   return new Promise((resolve, reject) => {
     let tried = 0
     const attempt = () => {
-      httpFetchOnce(srvUrl(url), options).then((resp) => {
-        
-        
-        const st = resp && resp.statusCode
-        if (st >= 500 && tried < API_SERVERS.length - 1) {
-          tried++
-          _srvIdx = (_srvIdx + 1) % API_SERVERS.length
-          log.warn('\u8c03\u5ea6\u670d\u52a1\u5668\u8fd4\u56de ' + st + '\uff0c\u5207\u6362\u5230\u5907\u7528: ' + API_SERVERS[_srvIdx])
-          attempt()
-          return
-        }
-        resolve(resp)
-      }).catch((e) => {
+      httpFetchOnce(srvUrl(url), options).then(resolve).catch((e) => {
         tried++
         if (tried >= API_SERVERS.length) { reject(e); return }
         _srvIdx = (_srvIdx + 1) % API_SERVERS.length
@@ -93,7 +81,7 @@ const httpFetch = (url, options) => {
 }
 
 const EMBED_APIS = JSON.parse('[]')
-const SCRIPT_TAG = 'HYWmusic_\u516c\u76ca\u7248@v1.3.2'
+const SCRIPT_TAG = 'HYWmusic_\u516c\u76ca\u7248@v1.3.0'
 
 const pickEmbedApis = (source) => {
   if (!Array.isArray(EMBED_APIS) || EMBED_APIS.length === 0) return []
@@ -394,8 +382,8 @@ send(EVENT_NAMES.inited, {
   sources: musicSources,
 })
 
-const SCRIPT_VERSION = 'v1.3.2'
-const UPDATE_URL = 'https://23.254.145.153/api/releases?script=HYWmusic_%E5%85%AC%E7%9B%8A%E7%89%88&scriptType=gongyi&releaseType=lx&version=' + SCRIPT_VERSION
+const SCRIPT_VERSION = 'v1.3.0'
+const UPDATE_URL = 'https://23.254.145.153/api/releases?script=HYWmusic_%E5%85%AC%E7%9B%8A%E7%89%88&scriptType=free&releaseType=lx&version=' + SCRIPT_VERSION
 
 const parseVer = (s) => {
   const m = String(s || '').match(/\d+(?:\.\d+)+/)

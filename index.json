@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-16T04:25:08.107Z",
+  "updatedAt": "2026-12-16T04:31:14.495Z",
   "count": 10,
   "items": [
     {
@@ -15,7 +15,7 @@
         "mg"
       ],
       "sha256": "c12ef18aa944a0f66c0a95900c7a611dda50a40d6c61798d22bbf011674787a6",
-      "checkedAt": "2026-12-16T04:25:08.092Z"
+      "checkedAt": "2026-12-16T04:31:14.493Z"
     },
     {
       "slot": 2,
@@ -30,7 +30,7 @@
         "mg"
       ],
       "sha256": "558351c0b8e10443dd49b9440c09e5503aa493d8598a0abf4ca0048cdd50b52e",
-      "checkedAt": "2026-12-16T04:25:08.094Z"
+      "checkedAt": "2026-12-16T04:31:14.493Z"
     },
     {
       "slot": 3,
@@ -45,7 +45,7 @@
         "mg"
       ],
       "sha256": "5228b9628a99c65e2ae1c72a230b527f7628ae0dffaf09534fffbe2d29c0baee",
-      "checkedAt": "2026-12-16T04:25:08.095Z"
+      "checkedAt": "2026-12-16T04:31:14.493Z"
     },
     {
       "slot": 4,
@@ -60,7 +60,7 @@
         "mg"
       ],
       "sha256": "d85f58fe347c2c6e0475a561a278cc61d20a709c71058f0e51baad7a655132f0",
-      "checkedAt": "2026-12-16T04:25:08.097Z"
+      "checkedAt": "2026-12-16T04:31:14.493Z"
     },
     {
       "slot": 5,
@@ -74,8 +74,8 @@
         "kg",
         "mg"
       ],
-      "sha256": "4c82a6e77b0fd4797b53e6881ff03e53e8536bdee28c19444e284c60d8190268",
-      "checkedAt": "2026-12-16T04:25:08.099Z"
+      "sha256": "e16ed1a56ba0e244f93a8a72b09a6432fc1fe69364f478d133a7164e84ffadfe",
+      "checkedAt": "2026-12-16T04:31:14.494Z"
     },
     {
       "slot": 6,
@@ -90,7 +90,7 @@
         "wy"
       ],
       "sha256": "6e7fe127b2b8603684118b9d3c48357320541cca341539ec05d980f639ed2081",
-      "checkedAt": "2026-12-16T04:25:08.100Z"
+      "checkedAt": "2026-12-16T04:31:14.494Z"
     },
     {
       "slot": 7,
@@ -105,7 +105,7 @@
         "mg"
       ],
       "sha256": "d7b73df3cf11337a299430f8f791ccdb401800bad5cd21be68f3be43fb344adc",
-      "checkedAt": "2026-12-16T04:25:08.101Z"
+      "checkedAt": "2026-12-16T04:31:14.494Z"
     },
     {
       "slot": 8,
@@ -119,23 +119,23 @@
         "kg",
         "mg"
       ],
-      "sha256": "e302e942738cdbf7996aaa2e803ef4bff9a5f3d413528d09804930390e31338b",
-      "checkedAt": "2026-12-16T04:25:08.104Z"
+      "sha256": "4e145afbf9506334a40769e805fa6345eeeb9aa08234d6b04160b4b86c6fb81e",
+      "checkedAt": "2026-12-16T04:31:14.494Z"
     },
     {
       "slot": 9,
       "file": "sources/9.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/9.js",
-      "id": "ac72a5787e9b",
+      "id": "489fb0f04183",
       "platforms": [
-        "tx",
         "wy",
+        "tx",
         "kw",
         "kg",
         "mg"
       ],
-      "sha256": "523963f589f6287f7165929fcd873a80900a6a4f34ec8500023e6f14cdfb75a5",
-      "checkedAt": "2026-12-16T04:25:08.106Z"
+      "sha256": "0ec3599ec9e67b130743527f9f3e262b8b8126cd0d4d234d11cc55a9aca8e235",
+      "checkedAt": "2026-12-16T04:31:14.495Z"
     },
     {
       "slot": 10,
@@ -150,7 +150,7 @@
         "mg"
       ],
       "sha256": "2d5a7477402df1297118b51392b185544fdca49822aa95e85d58f9a8944dcd02",
-      "checkedAt": "2026-12-16T04:25:08.107Z"
+      "checkedAt": "2026-12-16T04:31:14.495Z"
     }
   ]
 }
