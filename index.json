@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-17T01:02:13.028Z",
+  "updatedAt": "2026-12-17T14:30:04.438Z",
   "count": 10,
   "items": [
     {
@@ -15,7 +15,7 @@
         "mg"
       ],
       "sha256": "558351c0b8e10443dd49b9440c09e5503aa493d8598a0abf4ca0048cdd50b52e",
-      "checkedAt": "2026-12-17T01:02:13.025Z"
+      "checkedAt": "2026-12-17T14:30:04.434Z"
     },
     {
       "slot": 2,
@@ -30,7 +30,7 @@
         "mg"
       ],
       "sha256": "7eaaa24e0109bfc2cd794d3706e673fd68a24b44eeca865b327c07ce29518615",
-      "checkedAt": "2026-12-17T01:02:13.025Z"
+      "checkedAt": "2026-12-17T14:30:04.435Z"
     },
     {
       "slot": 3,
@@ -45,7 +45,7 @@
         "mg"
       ],
       "sha256": "701698e1f1553c7cc7623bd7175a88217887b69c0e1e1e937929562356014a46",
-      "checkedAt": "2026-12-17T01:02:13.025Z"
+      "checkedAt": "2026-12-17T14:30:04.435Z"
     },
     {
       "slot": 4,
@@ -59,7 +59,7 @@
         "mg"
       ],
       "sha256": "61d061f96b034e2f9dae587025ab84dcae85e254cb5dbf3fbcc666807c410a48",
-      "checkedAt": "2026-12-17T01:02:13.025Z"
+      "checkedAt": "2026-12-17T14:30:04.435Z"
     },
     {
       "slot": 5,
@@ -70,7 +70,7 @@
         "tx"
       ],
       "sha256": "5f888c6cef8147288fdf0cd3de304b432a378a12799b2cc84efb0cf7606bd7ad",
-      "checkedAt": "2026-12-17T01:02:13.026Z"
+      "checkedAt": "2026-12-17T14:30:04.435Z"
     },
     {
       "slot": 6,
@@ -85,7 +85,7 @@
         "mg"
       ],
       "sha256": "c12ef18aa944a0f66c0a95900c7a611dda50a40d6c61798d22bbf011674787a6",
-      "checkedAt": "2026-12-17T01:02:13.027Z"
+      "checkedAt": "2026-12-17T14:30:04.437Z"
     },
     {
       "slot": 7,
@@ -100,7 +100,7 @@
         "mg"
       ],
       "sha256": "2d5a7477402df1297118b51392b185544fdca49822aa95e85d58f9a8944dcd02",
-      "checkedAt": "2026-12-17T01:02:13.028Z"
+      "checkedAt": "2026-12-17T14:30:04.437Z"
     },
     {
       "slot": 8,
@@ -115,37 +115,37 @@
         "mg"
       ],
       "sha256": "7044ff1c37627ad096b0db930dab9e4160b21abc6c90cefdb03fb6e3a7683838",
-      "checkedAt": "2026-12-17T01:02:13.028Z"
+      "checkedAt": "2026-12-17T14:30:04.437Z"
     },
     {
       "slot": 9,
       "file": "sources/9.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/9.js",
-      "id": "8e1ba532a73f",
+      "id": "04be9f5127dc",
       "platforms": [
         "wy",
-        "tx",
         "kw",
         "kg",
-        "mg"
+        "mg",
+        "tx"
       ],
-      "sha256": "4c82a6e77b0fd4797b53e6881ff03e53e8536bdee28c19444e284c60d8190268",
-      "checkedAt": "2026-12-17T01:02:13.028Z"
+      "sha256": "f289c40a00bfbb8f49b816ff2991198066d146fff75ad938ff941ee820ee1709",
+      "checkedAt": "2026-12-17T14:30:04.438Z"
     },
     {
       "slot": 10,
       "file": "sources/10.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/10.js",
-      "id": "bbccddbf6002",
+      "id": "43a52a6c65f7",
       "platforms": [
+        "wy",
+        "tx",
         "kw",
         "kg",
-        "tx",
-        "wy",
         "mg"
       ],
-      "sha256": "d85f58fe347c2c6e0475a561a278cc61d20a709c71058f0e51baad7a655132f0",
-      "checkedAt": "2026-12-17T01:02:13.028Z"
+      "sha256": "709a642c820be9127ab4d8e7d32723ac9cc4834672be52473f3cf68257c03da7",
+      "checkedAt": "2026-12-17T14:30:04.438Z"
     }
   ]
 }
