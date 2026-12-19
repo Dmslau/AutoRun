@@ -1,26 +1,11 @@
 {
-  "updatedAt": "2026-12-18T22:52:45.140Z",
-  "count": 10,
+  "updatedAt": "2026-12-19T13:22:19.370Z",
+  "count": 1,
   "items": [
     {
       "slot": 1,
       "file": "sources/1.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/1.js",
-      "id": "456800ad20e3",
-      "platforms": [
-        "tx",
-        "wy",
-        "kg",
-        "kw",
-        "mg"
-      ],
-      "sha256": "558351c0b8e10443dd49b9440c09e5503aa493d8598a0abf4ca0048cdd50b52e",
-      "checkedAt": "2026-12-18T22:52:45.135Z"
-    },
-    {
-      "slot": 2,
-      "file": "sources/2.js",
-      "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/2.js",
       "id": "8e1ba532a73f",
       "platforms": [
         "wy",
@@ -30,124 +15,7 @@
         "mg"
       ],
       "sha256": "4c82a6e77b0fd4797b53e6881ff03e53e8536bdee28c19444e284c60d8190268",
-      "checkedAt": "2026-12-18T22:52:45.135Z"
-    },
-    {
-      "slot": 3,
-      "file": "sources/3.js",
-      "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/3.js",
-      "id": "a64f2ff1c10f",
-      "platforms": [
-        "tx",
-        "mg",
-        "kw",
-        "kg",
-        "wy"
-      ],
-      "sha256": "6e7fe127b2b8603684118b9d3c48357320541cca341539ec05d980f639ed2081",
-      "checkedAt": "2026-12-18T22:52:45.135Z"
-    },
-    {
-      "slot": 4,
-      "file": "sources/4.js",
-      "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/4.js",
-      "id": "38e222482a27",
-      "platforms": [
-        "wy",
-        "tx",
-        "kw",
-        "kg",
-        "mg"
-      ],
-      "sha256": "b557db7ceeb3c8f61123d00955e11b68dbcd170986eef3a4a26e2b39af578368",
-      "checkedAt": "2026-12-18T22:52:45.135Z"
-    },
-    {
-      "slot": 5,
-      "file": "sources/5.js",
-      "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/5.js",
-      "id": "aba020238686",
-      "platforms": [
-        "tx"
-      ],
-      "sha256": "5f888c6cef8147288fdf0cd3de304b432a378a12799b2cc84efb0cf7606bd7ad",
-      "checkedAt": "2026-12-18T22:52:45.136Z"
-    },
-    {
-      "slot": 6,
-      "file": "sources/6.js",
-      "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/6.js",
-      "id": "6e0aad75c6b4",
-      "platforms": [
-        "tx",
-        "wy",
-        "kw",
-        "kg",
-        "mg",
-        "qs"
-      ],
-      "sha256": "190a9663f45f57268f487a9215c89c9581b3652615e7fe36caa5c8e54d017d19",
-      "checkedAt": "2026-12-18T22:52:45.137Z"
-    },
-    {
-      "slot": 7,
-      "file": "sources/7.js",
-      "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/7.js",
-      "id": "845ba53fee28",
-      "platforms": [
-        "tx",
-        "wy",
-        "kg",
-        "kw",
-        "mg"
-      ],
-      "sha256": "c12ef18aa944a0f66c0a95900c7a611dda50a40d6c61798d22bbf011674787a6",
-      "checkedAt": "2026-12-18T22:52:45.139Z"
-    },
-    {
-      "slot": 8,
-      "file": "sources/8.js",
-      "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/8.js",
-      "id": "cc45e99102cf",
-      "platforms": [
-        "tx",
-        "wy",
-        "kg",
-        "kw",
-        "mg"
-      ],
-      "sha256": "2d5a7477402df1297118b51392b185544fdca49822aa95e85d58f9a8944dcd02",
-      "checkedAt": "2026-12-18T22:52:45.139Z"
-    },
-    {
-      "slot": 9,
-      "file": "sources/9.js",
-      "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/9.js",
-      "id": "489fb0f04183",
-      "platforms": [
-        "wy",
-        "tx",
-        "kw",
-        "kg",
-        "mg"
-      ],
-      "sha256": "0ec3599ec9e67b130743527f9f3e262b8b8126cd0d4d234d11cc55a9aca8e235",
-      "checkedAt": "2026-12-18T22:52:45.140Z"
-    },
-    {
-      "slot": 10,
-      "file": "sources/10.js",
-      "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/10.js",
-      "id": "4e1019758c5d",
-      "platforms": [
-        "wy",
-        "tx",
-        "kw",
-        "kg",
-        "mg"
-      ],
-      "sha256": "9b645295fe95705e2d92ff57051387bfddc7791684ae14df5431f6409ddd61ff",
-      "checkedAt": "2026-12-18T22:52:45.140Z"
+      "checkedAt": "2026-12-19T13:22:19.370Z"
     }
   ]
 }
