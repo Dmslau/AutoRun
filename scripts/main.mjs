@@ -76,6 +76,7 @@ async function loadExisting () {
         id: item.id,
         slot,
         meta: { name: '', version: '', author: '', platforms: item.platforms || [] },
+        prevCheckedAt: item.checkedAt || '',
         reused: true
       })
     } catch {
@@ -114,6 +115,8 @@ export async function writeOutputs (picked) {
     const relative = `sources/${slot}.js`
     await fs.writeFile(path.join(ROOT, relative), candidate.code, 'utf8')
 
+    // 兜底保留的旧条目：本轮没有实测通过，verified=false，checkedAt 沿用上次通过的时间
+    const verified = candidate.fallback ? false : candidate.report ? !!candidate.report.ok : true
     items.push({
       slot,
       file: relative,
@@ -121,7 +124,8 @@ export async function writeOutputs (picked) {
       id: candidate.id || identityOf(candidate.meta),
       platforms: candidate.meta?.platforms || [],
       sha256: sha256Of(candidate.code),
-      checkedAt: new Date().toISOString()
+      checkedAt: verified ? new Date().toISOString() : (candidate.prevCheckedAt || new Date().toISOString()),
+      verified
     })
   }
 
@@ -241,18 +245,24 @@ async function main () {
   log.info(`测试完成：通过 ${passed.length} 个，失败 ${tested.length - passed.length} 个`)
 
   log.step(`5 / 选出 ${TARGET} 条并生成 raw 链接`)
-  const picked = selectSources(tested, TARGET)
+  const picked = selectSources(tested, TARGET, previous)
   if (!picked.length) {
-    log.error('本轮没有任何脚本通过测试，保留仓库原有结果，不覆盖')
+    log.error('本轮没有任何脚本通过测试，且没有可兜底的上一轮结果，保留仓库原样，不覆盖')
     process.exitCode = 1
     return
   }
+  const keptFallback = picked.filter((item) => item.fallback).length
+  const freshPassed = picked.length - keptFallback
+  if (keptFallback) log.warn(`本轮实测通过 ${freshPassed} 条，其余 ${keptFallback} 条沿用上一轮结果兜底（本轮未通过，可能是网络波动）`)
   if (picked.length < TARGET) {
-    log.warn(`只选到 ${picked.length} 条，不足 ${TARGET} 条：本轮通过的脚本本身不够`)
+    log.warn(`只选到 ${picked.length} 条，不足 ${TARGET} 条：本轮通过的脚本本身不够，且上一轮结果也不够补`)
   }
 
   for (const [index, item] of picked.entries()) {
-    log.info(`${String(index + 1).padStart(2, '0')}. #${item.id} [${item.meta.platforms.join('/')}] ${item.report.pass.map((p) => p.platform).join(',')}`)
+    const how = item.fallback
+      ? '上轮保留（本轮未通过）'
+      : item.report.pass.map((p) => p.platform).join(',')
+    log.info(`${String(index + 1).padStart(2, '0')}. #${item.id} [${item.meta.platforms.join('/')}] ${how}`)
   }
 
   if (DRY_RUN) {

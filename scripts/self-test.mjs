@@ -301,6 +301,21 @@ send(EVENT_NAMES.inited, { status: true, sources: { kw: { name: '模块源', qua
     assert.equal(out[0].slot, 3)
   })
 
+  await check('选源：本轮大量误杀时用上一轮结果兜底，仓库不缩水', async () => {
+    const oldItem = (id, slot, platforms = ['kw', 'tx']) => ({
+      id, slot, reused: true, commitDate: 0, code: id, meta: { name: '', platforms }
+    })
+    const failedCarried = { ...oldItem('old1', 1), report: { ok: false, pass: [], fail: [{ platform: 'kw', reason: '取链接超时' }] } }
+    const freshOk = { id: 'new1', commitDate: Date.now(), meta: { name: '', platforms: ['wy', 'kg'] }, report: { ok: true, pass: [{ platform: 'wy' }] } }
+    const previous = [oldItem('old1', 1), oldItem('old2', 2), oldItem('old3', 3)]
+    const picked = selectSources([failedCarried, freshOk], 4, previous)
+    assert.equal(picked.length, 4)
+    assert.equal(picked[0].id, 'new1')
+    assert.deepEqual(picked.filter((p) => p.fallback).map((p) => p.id), ['old1', 'old2', 'old3'])
+    const placed = assignSlots(picked, 4)
+    assert.deepEqual(placed.map((p) => `${p.slot}:${p.candidate.id}`), ['1:old1', '2:old2', '3:old3', '4:new1'])
+  })
+
   await check('槽位：文件名固定 1..N，复用的守原槽位，新源补空位', async () => {
     const make = (extra) => ({ code: 'x', meta: { platforms: ['kw'] }, ...extra })
     const placed = assignSlots([

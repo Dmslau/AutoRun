@@ -22,9 +22,11 @@ function overlaps (a, b) {
  * 选源顺序：
  * 1) 上一轮就已经在仓库里、这一轮仍然能通过的，优先占位（同一个链接继续有效，客户端不用换）
  * 2) 不够 target 条时，用本轮新发现且通过测试的补齐，先按分数排，再卡「平台组合重复度」
- * 3) 还差就用剩下的新条目硬补，宁可重复也不要空位
+ * 3) 从新条目里硬补剩下的空位
+ * 4) 还不够就拿上一轮的旧条目原样兜底（可能只是 runner 网络抽风导致的误杀），
+ *    宁可留旧的也不让仓库缩水；等以后有足够多的新条目通过，旧的自然被挤掉
  */
-export function selectSources (candidates, target = CONFIG.targetCount) {
+export function selectSources (candidates, target = CONFIG.targetCount, fallback = []) {
   const pool = candidates.filter((c) => c.report?.ok)
 
   const carried = pool
@@ -46,6 +48,20 @@ export function selectSources (candidates, target = CONFIG.targetCount) {
   for (const candidate of fresh) {
     if (picked.length >= target) break
     if (!picked.includes(candidate)) picked.push(candidate)
+  }
+
+  // 保底：上一轮的文件原样保留在空位上
+  if (picked.length < target && fallback.length) {
+    const have = new Set(picked.map((c) => c.id).filter(Boolean))
+    const olds = fallback
+      .filter((c) => c && c.id && !have.has(c.id))
+      .sort((a, b) => (Number(a.slot) || 99) - (Number(b.slot) || 99))
+    for (const candidate of olds) {
+      if (picked.length >= target) break
+      if (have.has(candidate.id)) continue
+      have.add(candidate.id)
+      picked.push({ ...candidate, report: null, fallback: true })
+    }
   }
 
   return picked.slice(0, target)
