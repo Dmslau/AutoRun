@@ -1,22 +1,22 @@
 {
-  "updatedAt": "2026-12-22T01:30:48.877Z",
+  "updatedAt": "2026-12-22T15:07:21.279Z",
   "count": 10,
   "items": [
     {
       "slot": 1,
       "file": "sources/1.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/1.js",
-      "id": "9b560b241b54",
+      "id": "14b560edabe7",
       "platforms": [
-        "wy",
         "tx",
+        "wy",
         "kw",
         "kg",
         "mg"
       ],
-      "sha256": "6d603b47ec57d54c949f9ffdba758ebabe0d27221b0d65133967c2519a9a45e9",
-      "checkedAt": "2026-12-21T16:59:53.961Z",
-      "verified": false
+      "sha256": "b8e9c467370508165f3796cac8cf46cb965aa249c455e730737bbd20f9b853f6",
+      "checkedAt": "2026-12-22T15:07:21.275Z",
+      "verified": true
     },
     {
       "slot": 2,
@@ -31,24 +31,24 @@
         "mg"
       ],
       "sha256": "b66d5a81464a5202c21e2679b77727319387c23f7bd5a0df5751c6fb03d32de8",
-      "checkedAt": "2026-12-21T16:59:53.961Z",
-      "verified": false
+      "checkedAt": "2026-12-22T15:07:21.276Z",
+      "verified": true
     },
     {
       "slot": 3,
       "file": "sources/3.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/3.js",
-      "id": "38e222482a27",
+      "id": "e71eb2e409b9",
       "platforms": [
-        "wy",
         "tx",
-        "kw",
+        "wy",
         "kg",
+        "kw",
         "mg"
       ],
-      "sha256": "b557db7ceeb3c8f61123d00955e11b68dbcd170986eef3a4a26e2b39af578368",
-      "checkedAt": "2026-12-21T16:59:53.961Z",
-      "verified": false
+      "sha256": "c079059705fd503cc85077b0243ee1b9f4892bdafdbf3808bd8e3630002d1f3b",
+      "checkedAt": "2026-12-22T15:07:21.276Z",
+      "verified": true
     },
     {
       "slot": 4,
@@ -63,31 +63,30 @@
         "mg"
       ],
       "sha256": "7eaaa24e0109bfc2cd794d3706e673fd68a24b44eeca865b327c07ce29518615",
-      "checkedAt": "2026-12-21T16:59:53.961Z",
-      "verified": false
+      "checkedAt": "2026-12-22T15:07:21.276Z",
+      "verified": true
     },
     {
       "slot": 5,
       "file": "sources/5.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/5.js",
-      "id": "6e0aad75c6b4",
+      "id": "456800ad20e3",
       "platforms": [
         "tx",
         "wy",
-        "kw",
         "kg",
-        "mg",
-        "qs"
+        "kw",
+        "mg"
       ],
-      "sha256": "190a9663f45f57268f487a9215c89c9581b3652615e7fe36caa5c8e54d017d19",
-      "checkedAt": "2026-12-21T16:59:53.962Z",
-      "verified": false
+      "sha256": "558351c0b8e10443dd49b9440c09e5503aa493d8598a0abf4ca0048cdd50b52e",
+      "checkedAt": "2026-12-22T15:07:21.277Z",
+      "verified": true
     },
     {
       "slot": 6,
       "file": "sources/6.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/6.js",
-      "id": "8e1ba532a73f",
+      "id": "d76344ecaa62",
       "platforms": [
         "wy",
         "tx",
@@ -95,15 +94,15 @@
         "kg",
         "mg"
       ],
-      "sha256": "4c82a6e77b0fd4797b53e6881ff03e53e8536bdee28c19444e284c60d8190268",
-      "checkedAt": "2026-12-21T16:59:53.962Z",
-      "verified": false
+      "sha256": "19ba4fe9967097310530c8a98c67dc50d5fbb670d9bc092f3de75dfb01e83152",
+      "checkedAt": "2026-12-22T15:07:21.277Z",
+      "verified": true
     },
     {
       "slot": 7,
       "file": "sources/7.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/7.js",
-      "id": "93dce9a36a9c",
+      "id": "5c963ae06c85",
       "platforms": [
         "tx",
         "wy",
@@ -111,57 +110,57 @@
         "kg",
         "mg"
       ],
-      "sha256": "d50b1969d9e184b3ebdf0204ad6d5479492d4fc2318ad54da3fcca13eb4e05e5",
-      "checkedAt": "2026-12-21T16:59:53.963Z",
-      "verified": false
+      "sha256": "985d3b89d1cac3f82fecf40815d86e9619c2979949604a7889bd3ef3231f14a5",
+      "checkedAt": "2026-12-22T15:07:21.277Z",
+      "verified": true
     },
     {
       "slot": 8,
       "file": "sources/8.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/8.js",
-      "id": "062d2fb8c969",
+      "id": "43a52a6c65f7",
       "platforms": [
+        "wy",
+        "tx",
         "kw",
         "kg",
-        "mg",
-        "tx",
-        "wy"
+        "mg"
       ],
-      "sha256": "5848f1447aaa027693766b2303b1f4cf166c003dd9909ca7c071cbec5c7db411",
-      "checkedAt": "2026-12-21T16:59:53.963Z",
-      "verified": false
+      "sha256": "709a642c820be9127ab4d8e7d32723ac9cc4834672be52473f3cf68257c03da7",
+      "checkedAt": "2026-12-22T15:07:21.277Z",
+      "verified": true
     },
     {
       "slot": 9,
       "file": "sources/9.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/9.js",
-      "id": "36a2b5844724",
+      "id": "845ba53fee28",
       "platforms": [
         "tx",
-        "kg",
         "wy",
+        "kg",
         "kw",
         "mg"
       ],
-      "sha256": "df6b3cbace6482e8d5fc340077c754fcadffbd385f1f9a1f9ac5b39484fb06b8",
-      "checkedAt": "2026-12-21T16:59:53.963Z",
-      "verified": false
+      "sha256": "c12ef18aa944a0f66c0a95900c7a611dda50a40d6c61798d22bbf011674787a6",
+      "checkedAt": "2026-12-22T15:07:21.279Z",
+      "verified": true
     },
     {
       "slot": 10,
       "file": "sources/10.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/10.js",
-      "id": "ac72a5787e9b",
+      "id": "bbccddbf6002",
       "platforms": [
-        "tx",
-        "wy",
         "kw",
         "kg",
+        "tx",
+        "wy",
         "mg"
       ],
-      "sha256": "523963f589f6287f7165929fcd873a80900a6a4f34ec8500023e6f14cdfb75a5",
-      "checkedAt": "2026-12-21T16:59:53.963Z",
-      "verified": false
+      "sha256": "d85f58fe347c2c6e0475a561a278cc61d20a709c71058f0e51baad7a655132f0",
+      "checkedAt": "2026-12-22T15:07:21.279Z",
+      "verified": true
     }
   ]
 }
