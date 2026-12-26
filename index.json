@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-25T23:33:17.434Z",
+  "updatedAt": "2026-12-26T14:18:48.026Z",
   "count": 10,
   "items": [
     {
@@ -102,64 +102,63 @@
       "slot": 7,
       "file": "sources/7.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/7.js",
-      "id": "5c963ae06c85",
+      "id": "38e222482a27",
       "platforms": [
-        "tx",
         "wy",
+        "tx",
         "kw",
         "kg",
         "mg"
       ],
-      "sha256": "985d3b89d1cac3f82fecf40815d86e9619c2979949604a7889bd3ef3231f14a5",
-      "checkedAt": "2026-12-24T23:32:59.948Z",
-      "verified": false
+      "sha256": "b557db7ceeb3c8f61123d00955e11b68dbcd170986eef3a4a26e2b39af578368",
+      "checkedAt": "2026-12-26T14:18:48.026Z",
+      "verified": true
     },
     {
       "slot": 8,
       "file": "sources/8.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/8.js",
-      "id": "845ba53fee28",
+      "id": "75390cfcd4eb",
       "platforms": [
         "tx",
         "wy",
-        "kg",
         "kw",
+        "kg",
         "mg"
       ],
-      "sha256": "c12ef18aa944a0f66c0a95900c7a611dda50a40d6c61798d22bbf011674787a6",
-      "checkedAt": "2026-12-24T23:32:59.950Z",
-      "verified": false
+      "sha256": "7eaaa24e0109bfc2cd794d3706e673fd68a24b44eeca865b327c07ce29518615",
+      "checkedAt": "2026-12-26T14:18:48.026Z",
+      "verified": true
     },
     {
       "slot": 9,
       "file": "sources/9.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/9.js",
-      "id": "982c5ae96446",
+      "id": "96206183784e",
       "platforms": [
-        "tx",
         "wy",
+        "tx",
         "kw",
         "kg",
         "mg"
       ],
-      "sha256": "0905b29fb17bf5ea859e2921af46e089a0ac4f0dc00f788b1889223c23e19fa7",
-      "checkedAt": "2026-12-25T23:33:17.434Z",
+      "sha256": "701698e1f1553c7cc7623bd7175a88217887b69c0e1e1e937929562356014a46",
+      "checkedAt": "2026-12-26T14:18:48.026Z",
       "verified": true
     },
     {
       "slot": 10,
       "file": "sources/10.js",
       "url": "https://raw.githubusercontent.com/Dmslau/AutoRun/main/sources/10.js",
-      "id": "8e1ba532a73f",
+      "id": "869c61665296",
       "platforms": [
-        "wy",
         "tx",
+        "wy",
         "kw",
-        "kg",
         "mg"
       ],
-      "sha256": "4c82a6e77b0fd4797b53e6881ff03e53e8536bdee28c19444e284c60d8190268",
-      "checkedAt": "2026-12-25T23:33:17.434Z",
+      "sha256": "61d061f96b034e2f9dae587025ab84dcae85e254cb5dbf3fbcc666807c410a48",
+      "checkedAt": "2026-12-26T14:18:48.026Z",
       "verified": true
     }
   ]
