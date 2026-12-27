@@ -83,6 +83,52 @@ export function isSameSource (a, b) {
   return false
 }
 
+/**
+ * 首轮候选对生成（避免 N² 全量两两比对）：
+ * - 长字面量倒排：共享 ≥25 条字面量的对才可能命中字面量规则
+ * - shingle 抽样倒排（1/8 抽样）：近似命中的对再去比全量 shingle
+ * 没被任何规则命中的对不进入后续昂贵的集合包含度计算。
+ */
+function sampleShingles (shingles) {
+  const out = []
+  for (const h of shingles) if (h % 8 === 0) out.push(h)
+  return out
+}
+
+function candidatePairs (group) {
+  const pairs = new Set()
+
+  // 倒排 + 共享次数统计：只保留共享数达到阈值的 pair
+  const countShared = (featuresOf, minShared) => {
+    const postings = new Map()
+    for (let i = 0; i < group.length; i++) {
+      for (const feature of featuresOf(group[i].fp)) {
+        const posting = postings.get(feature)
+        if (posting) posting.push(i)
+        else postings.set(feature, [i])
+      }
+    }
+    const counts = new Map()
+    for (const posting of postings.values()) {
+      if (posting.length < 2) continue
+      for (let a = 0; a < posting.length; a++) {
+        for (let b = a + 1; b < posting.length; b++) {
+          const key = (posting[a] << 16) | posting[b]
+          counts.set(key, (counts.get(key) || 0) + 1)
+        }
+      }
+    }
+    for (const [key, count] of counts) {
+      if (count >= minShared) pairs.add(key)
+    }
+  }
+
+  countShared((fp) => fp.literals, LITERAL_MIN_SHARED)
+  countShared((fp) => sampleShingles(fp.shingles), 5)
+
+  return [...pairs].map((key) => [key >>> 16, key & 0xffff])
+}
+
 // 同一簇里选代表：上一轮已占槽位的优先（链接不变），再比版本、提交时间、槽位
 function betterRepresentative (a, b) {
   if (Boolean(a.reused) !== Boolean(b.reused)) return Boolean(a.reused)
@@ -138,11 +184,10 @@ export function groupByContent (items) {
   const cluster = (group) => {
     parent.clear()
     for (const entry of group) parent.set(entry, entry)
-    for (let i = 0; i < group.length; i++) {
-      for (let j = i + 1; j < group.length; j++) {
-        if (find(group[i]) === find(group[j])) continue
-        if (isSameSource(group[i].fp, group[j].fp)) union(group[i], group[j])
-      }
+    const candidates = candidatePairs(group)
+    for (const [i, j] of candidates) {
+      if (find(group[i]) === find(group[j])) continue
+      if (isSameSource(group[i].fp, group[j].fp)) union(group[i], group[j])
     }
     const buckets = new Map()
     for (const entry of group) {
