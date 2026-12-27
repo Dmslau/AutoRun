@@ -7,6 +7,26 @@ import { parseMeta, looksLikeLxSource, identityOf, normalizeName } from './meta.
 import { dedupe } from './dedupe.mjs'
 import { selectSources, assignSlots } from './select.mjs'
 import { obfuscate } from './obfuscate.mjs'
+import { fingerprintOf, isSameSource, groupByContent } from './fingerprint.mjs'
+
+// 造一个「标准单源」代码：带一份接口长字面量表和唯一一段处理逻辑
+const longLits = (prefix, count) =>
+  Array.from({ length: count }, (_, i) => `https://api.${prefix}${i}.example.com/v1/music/endpoint/${i}`)
+function makeSingleCode (lits, tag) {
+  const table = lits.map((u, i) => `u${i}: '${u}'`).join(', ')
+  return `
+const { EVENT_NAMES, request, on, send } = globalThis.lx
+const TABLE_${tag} = { ${table} }
+async function fetchMusicUrl_${tag} (songmid, quality) {
+  const url = TABLE_${tag}.u0 + '?id=' + songmid + '&q=' + quality
+  return new Promise((resolve, reject) => {
+    request(url, { method: 'get' }, (err, resp) => err ? reject(err) : resolve(resp.body))
+  })
+}
+on(EVENT_NAMES.request, ({ source, info }) => fetchMusicUrl_${tag}(info.musicInfo.songmid, info.type))
+send(EVENT_NAMES.inited, { status: true, sources: { kw: { name: '${tag}', qualitys: ['128k'] } } })
+`
+}
 
 // ── 本地假 CDN：返回 40KB 的音频字节，用来验证链接探测逻辑 ──────────
 function startServer () {
@@ -314,6 +334,94 @@ send(EVENT_NAMES.inited, { status: true, sources: { kw: { name: '模块源', qua
     assert.deepEqual(picked.filter((p) => p.fallback).map((p) => p.id), ['old1', 'old2', 'old3'])
     const placed = assignSlots(picked, 4)
     assert.deepEqual(placed.map((p) => `${p.slot}:${p.candidate.id}`), ['1:old1', '2:old2', '3:old3', '4:new1'])
+  })
+
+  await check('内容指纹：同一份源改名字、换作者、套壳后要认成同源', () => {
+    const lits = longLits('same', 30)
+    const a = makeSingleCode(lits, 'Alpha')
+    const renamed = makeSingleCode(lits, 'Beta').replace(/fetchMusicUrl_Beta/g, 'fetchMusicUrl_Renamed')
+    const wrapped = `(function () {\n/* 套壳注释 */\n${a}\n})()\n`
+    assert.equal(isSameSource(fingerprintOf(a), fingerprintOf(renamed)), true)
+    assert.equal(isSameSource(fingerprintOf(a), fingerprintOf(wrapped)), true)
+    assert.equal(fingerprintOf(a).bundle, false)
+
+    const out = groupByContent([
+      { id: 'a', meta: { name: '甲源', author: '张三', version: '1.0.0' }, commitDate: 100, code: a },
+      { id: 'b', meta: { name: '乙源', author: '李四', version: '2.0.0' }, commitDate: 200, code: renamed },
+      { id: 'c', meta: { name: '丙源', author: '王五', version: '1.0.0' }, commitDate: 300, code: wrapped }
+    ])
+    assert.equal(out.kept.length, 1)
+    assert.equal(out.stats.duplicateSingles, 2)
+  })
+
+  await check('内容指纹：只共用公共接口地址的两个不同源不能被误判', () => {
+    const common = longLits('common', 20) // 只共享 20 条，不到 25 条门槛
+    const a = makeSingleCode([...common, ...longLits('onlya', 25)], 'One')
+    // 第二个源故意写成完全不同的编码结构，只共用那 20 条公共地址
+    const b = `
+var lxHost = globalThis.lx
+var pool = { ${[...common, ...longLits('onlyb', 25)].map((u, i) => `k${i}:'${u}'`).join(',')} }
+lxHost.on(lxHost.EVENT_NAMES.request, function (ctx) {
+  var keys = Object.keys(pool), idx = ctx.info.type.length % keys.length
+  return new Promise(function (ok) { setTimeout(function () { ok(pool[keys[idx]]) }, 3) })
+})
+lxHost.send(lxHost.EVENT_NAMES.inited, { status: true, sources: { wy: { qualitys: ['320k'] } } })
+`
+    assert.equal(isSameSource(fingerprintOf(a), fingerprintOf(b)), false)
+    const out = groupByContent([
+      { id: 'a', meta: { name: 'A', version: '1' }, commitDate: 1, code: a },
+      { id: 'b', meta: { name: 'B', version: '1' }, commitDate: 1, code: b }
+    ])
+    assert.equal(out.kept.length, 2)
+  })
+
+  await check('内容指纹：合集包包含多个单源时淘汰合集包、保留各单源', () => {
+    const s1 = makeSingleCode(longLits('s1', 30), 'S1')
+    const s2 = makeSingleCode(longLits('s2', 30), 'S2')
+    const bundle = `var ALLOW = ['kw'];\n(function () {\n${s1}\n})()\n(function () {\n${s2}\n})()\n`
+    assert.equal(fingerprintOf(bundle).bundle, true)
+    assert.equal(fingerprintOf(s1).bundle, false)
+    const out = groupByContent([
+      { id: 'bundle', meta: { name: '合集', version: '1' }, commitDate: 999, code: bundle },
+      { id: 's1', meta: { name: 'S1', version: '1' }, commitDate: 1, code: s1 },
+      { id: 's2', meta: { name: 'S2', version: '1' }, commitDate: 1, code: s2 }
+    ])
+    assert.deepEqual(out.kept.map((i) => i.id).sort(), ['s1', 's2'])
+    assert.equal(out.stats.bundleCovered, 1)
+  })
+
+  await check('内容指纹：没有单源候选时，独立合集包仍可保留', () => {
+    const bundle = `(function () {\n${makeSingleCode(longLits('x1', 30), 'X1')}\n})()\n(function () {\n${makeSingleCode(longLits('x2', 30), 'X2')}\n})()\n`
+    const out = groupByContent([
+      { id: 'b', meta: { name: '合集', version: '1' }, commitDate: 1, code: bundle }
+    ])
+    assert.deepEqual(out.kept.map((i) => i.id), ['b'])
+  })
+
+  await check('选源：同一内容簇只占一个槽位，兜底也不重复占', () => {
+    const mk = (id, group, extra = {}) => ({
+      id,
+      contentGroup: group,
+      meta: { name: '', platforms: ['kw'] },
+      commitDate: Date.now(),
+      report: { ok: true, pass: [{ platform: 'kw' }] },
+      ...extra
+    })
+    const picked = selectSources([
+      mk('f1', 'g1'), mk('f2', 'g2'), mk('f3', 'g1'), mk('f4', 'g3')
+    ], 5)
+    assert.equal(picked.length, 3)
+    assert.equal(new Set(picked.map((p) => p.contentGroup)).size, 3)
+    assert.ok(picked.some((p) => p.id === 'f1' || p.id === 'f3'))
+    assert.equal(picked.filter((p) => p.id === 'f1' || p.id === 'f3').length, 1)
+    // 兜底旧条目与已选条目同簇时不能加回来
+    const fallback = [
+      { ...mk('old1', 'g1'), slot: 1, reused: true, report: null, fallback: undefined },
+      { ...mk('old2', 'g9'), slot: 2, reused: true, report: null, fallback: undefined }
+    ]
+    for (const f of fallback) delete f.report
+    const picked2 = selectSources([mk('f1', 'g1')], 5, fallback)
+    assert.deepEqual(picked2.map((p) => p.id).sort(), ['f1', 'old2'])
   })
 
   await check('槽位：文件名固定 1..N，复用的守原槽位，新源补空位', async () => {

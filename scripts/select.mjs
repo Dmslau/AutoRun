@@ -28,6 +28,14 @@ function overlaps (a, b) {
  */
 export function selectSources (candidates, target = CONFIG.targetCount, fallback = []) {
   const pool = candidates.filter((c) => c.report?.ok)
+  const groupOf = (c) => c.contentGroup || ''
+  const usedGroups = new Set()
+  const picked = []
+  const take = (c) => {
+    picked.push(c)
+    if (groupOf(c)) usedGroups.add(groupOf(c))
+  }
+  const blocked = (c) => Boolean(groupOf(c)) && usedGroups.has(groupOf(c))
 
   const carried = pool
     .filter((c) => c.reused)
@@ -36,21 +44,29 @@ export function selectSources (candidates, target = CONFIG.targetCount, fallback
     .filter((c) => !c.reused)
     .sort((a, b) => scoreOf(b) - scoreOf(a))
 
-  const picked = carried.slice(0, Math.min(target, CONFIG.carryOverMax))
+  // 内容指纹相同的簇只占一个槽位
+  for (const candidate of carried) {
+    if (picked.length >= Math.min(target, CONFIG.carryOverMax)) break
+    if (blocked(candidate)) continue
+    take(candidate)
+  }
 
   for (const candidate of fresh) {
     if (picked.length >= target) break
+    if (blocked(candidate)) continue
     const same = picked.filter((p) => overlaps(p.meta.platforms, candidate.meta.platforms)).length
     if (same >= CONFIG.softPlatformOverlap) continue
-    picked.push(candidate)
+    take(candidate)
   }
 
   for (const candidate of fresh) {
     if (picked.length >= target) break
-    if (!picked.includes(candidate)) picked.push(candidate)
+    if (picked.includes(candidate)) continue
+    if (blocked(candidate)) continue
+    take(candidate)
   }
 
-  // 保底：上一轮的文件原样保留在空位上
+  // 保底：上一轮的文件原样保留在空位上（同样不能和已选条目是同一个音源）
   if (picked.length < target && fallback.length) {
     const have = new Set(picked.map((c) => c.id).filter(Boolean))
     const olds = fallback
@@ -59,8 +75,9 @@ export function selectSources (candidates, target = CONFIG.targetCount, fallback
     for (const candidate of olds) {
       if (picked.length >= target) break
       if (have.has(candidate.id)) continue
+      if (blocked(candidate)) continue
       have.add(candidate.id)
-      picked.push({ ...candidate, report: null, fallback: true })
+      take({ ...candidate, report: null, fallback: true })
     }
   }
 

@@ -13,6 +13,7 @@ import { loadSamples } from './samples.mjs'
 import { testCandidate } from './test.mjs'
 import { selectSources, assignSlots } from './select.mjs'
 import { obfuscate } from './obfuscate.mjs'
+import { fingerprintOf, groupByContent } from './fingerprint.mjs'
 
 // 脚本内部可能有没被 await 的 Promise，拒绝时会打崩整个进程，这里兜住
 process.on('unhandledRejection', (reason) => {
@@ -77,7 +78,9 @@ async function loadExisting () {
         slot,
         meta: { name: '', version: '', author: '', platforms: item.platforms || [] },
         prevCheckedAt: item.checkedAt || '',
-        reused: true
+        reused: true,
+        // 旧文件同样现场算内容指纹，和新候选一起识别同源/套壳/合集
+        fingerprint: fingerprintOf(code)
       })
     } catch {
       // 文件被删了，忽略
@@ -162,14 +165,14 @@ async function main () {
     } catch (err) {
       log.warn(`${repo.full_name} 收集失败：${err.message}`)
     }
-    if (entries.length >= LIMIT * 3) break
+    if (entries.length >= LIMIT * 5) break
   }
   log.info(`共 ${entries.length} 个候选文件，查询提交记录 ${state.commitLookups} 次，剩余配额 ${apiRemaining() ?? '未知'}`)
   if (!entries.length) throw new Error('没有符合时效要求的文件')
 
   log.step('3 / 下载、读元信息、混淆')
   // 下载不消耗 API 配额，能下多少下多少，别让队列长度把真东西挡在外面
-  const downloadQueue = entries.slice(0, Math.min(entries.length, 600))
+  const downloadQueue = entries.slice(0, Math.min(entries.length, 1500))
   const downloaded = []
   let notSource = 0
   let broken = 0
@@ -197,6 +200,7 @@ async function main () {
       }
       item.code = masked
       item.sha256 = sha256Of(masked)
+      item.fingerprint = fingerprintOf(masked)
       downloaded.push(item)
     } catch (err) {
       log.warn(`下载失败 ${entry.repo.full_name}/${entry.path}：${err.message}`)
@@ -207,16 +211,25 @@ async function main () {
   const previous = await loadExisting()
   // 复用条目排在前面：内容没变时去重会留下它们，槽位和链接都不动
   const deduped = dedupe([...previous, ...downloaded])
-  log.info(`去重后剩 ${deduped.length} 个（复用 ${previous.length} + 下载 ${downloaded.length}）`)
+  log.info(`按名字/内容哈希去重后剩 ${deduped.length} 个（复用 ${previous.length} + 下载 ${downloaded.length}）`)
   if (!deduped.length) throw new Error('去重后没有候选')
+
+  // 内容指纹去重：不同仓库里的同一份源（改名、套壳、合集）只留一个，合集包让位给单个源
+  const grouped = groupByContent(deduped)
+  const gs = grouped.stats
+  log.info(`内容去重：识别到 ${gs.duplicateSingles} 个同源重复、${gs.bundleCovered} 个被单源覆盖的合集包、${gs.duplicateBundles} 个同源合集，保留 ${grouped.kept.length} 个独立源`)
+  const contentDeduped = grouped.kept
+  if (!contentDeduped.length) throw new Error('内容去重后没有候选')
 
   log.step('4 / 请求真实播放链接并验证')
   const samples = await loadSamples()
   // 复用的条目一定要测（它们决定老链接还活不活），抓来的按提交时间从新到旧排队
   const queue = [
-    ...deduped.filter((c) => c.reused),
-    ...deduped.filter((c) => !c.reused).sort((a, b) => (b.commitDate || 0) - (a.commitDate || 0))
+    ...contentDeduped.filter((c) => c.reused),
+    ...contentDeduped.filter((c) => !c.reused).sort((a, b) => (b.commitDate || 0) - (a.commitDate || 0))
   ].slice(0, LIMIT)
+  // 兜底只保留上一轮真正占过槽位、且本轮没有被内容去重合并掉的条目
+  const fallbackPool = contentDeduped.filter((c) => c.reused)
   let finished = 0
   // 测试总预算：到点就不再开新的候选，已经开始的跑完，避免死源把整轮拖成半小时
   const testDeadline = Date.now() + CONFIG.testBudgetMs
@@ -245,7 +258,7 @@ async function main () {
   log.info(`测试完成：通过 ${passed.length} 个，失败 ${tested.length - passed.length} 个`)
 
   log.step(`5 / 选出 ${TARGET} 条并生成 raw 链接`)
-  const picked = selectSources(tested, TARGET, previous)
+  const picked = selectSources(tested, TARGET, fallbackPool)
   if (!picked.length) {
     log.error('本轮没有任何脚本通过测试，且没有可兜底的上一轮结果，保留仓库原样，不覆盖')
     process.exitCode = 1

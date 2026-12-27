@@ -28,7 +28,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: checkout
@@ -54,10 +54,11 @@ jobs:
           VERBOSE: ${{ github.event.inputs.verbose }}
           TEST_CONCURRENCY: '12'
           PLATFORM_CONCURRENCY: '4'
-          MAX_REPOS: '80'
-          MAX_FILES_PER_REPO: '20'
-          MAX_COMMIT_LOOKUPS: '900'
-          MAX_CANDIDATES: '150'
+          MAX_REPOS: '200'
+          MAX_FILES_PER_REPO: '30'
+          MAX_COMMIT_LOOKUPS: '2500'
+          MAX_CANDIDATES: '300'
+          TEST_BUDGET_MS: '1200000'
         run: node scripts/main.mjs
 
       - name: commit

@@ -14,25 +14,29 @@ const UA = 'auto-check/1.0'
 export async function searchRepos () {
   const found = new Map()
 
+  const maxPages = Math.max(1, CONFIG.searchPages || 1)
   for (const query of CONFIG.searchQueries) {
-    const url = `/search/repositories?q=${encodeURIComponent(`${query} archived:false`)}` +
-      `&sort=updated&order=desc&per_page=${CONFIG.searchPerPage}`
-    let data = null
-    try {
-      data = await gh(url, { search: true, label: query })
-    } catch (err) {
-      log.warn(`搜索「${query}」失败：${err.message}`)
-      continue
-    }
-    if (!data || !Array.isArray(data.items)) continue
+    for (let page = 1; page <= maxPages; page++) {
+      const url = `/search/repositories?q=${encodeURIComponent(`${query} archived:false`)}` +
+        `&sort=updated&order=desc&per_page=${CONFIG.searchPerPage}&page=${page}`
+      let data = null
+      try {
+        data = await gh(url, { search: true, label: query })
+      } catch (err) {
+        log.warn(`搜索「${query}」第 ${page} 页失败：${err.message}`)
+        break
+      }
+      if (!data || !Array.isArray(data.items)) break
 
-    let added = 0
-    for (const item of data.items) {
-      if (found.has(item.full_name)) continue
-      found.set(item.full_name, item)
-      added++
+      let added = 0
+      for (const item of data.items) {
+        if (found.has(item.full_name)) continue
+        found.set(item.full_name, item)
+        added++
+      }
+      log.info(`搜索「${query}」第 ${page} 页：命中 ${data.items.length} 个，新增 ${added} 个`)
+      if (data.items.length < CONFIG.searchPerPage) break
     }
-    log.info(`搜索「${query}」：命中 ${data.items.length} 个，新增 ${added} 个`)
   }
 
   const candidates = [...found.values()].filter((repo) => {

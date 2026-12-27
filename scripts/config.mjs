@@ -18,9 +18,13 @@ export const CONFIG = {
     '\u97f3\u6e90 in:description \u6d1b\u96ea',
     '\u6d1b\u96ea \u97f3\u6e90 in:name,description,readme',
     '\u6d1b\u96ea\u97f3\u4e50 \u81ea\u5b9a\u4e49\u6e90 in:name,description,readme',
+    'music-source in:name',
+    'lxmusic \u97f3\u6e90 in:description',
+    '\u81ea\u5b9a\u4e49\u97f3\u6e90 in:description',
     'topic:lx-music'
   ],
-  searchPerPage: 50,
+  searchPerPage: 100,
+  searchPages: 2, // 每个关键词最多翻几页（search 配额 30 次/分钟，10 关键词 × 2 页 = 20 次安全）
 
   // 精选种子仓库：活跃的 source 合集仓，命中密度远高于关键词搜索的随机结果。
   // 搜索本身仍会跑，这份清单只是保证「高密度仓库」一定进入候选，并排在最前面。
@@ -48,10 +52,10 @@ export const CONFIG = {
   // ── 时间与数量闸门 ──────────────────────────────────────
   maxRepoAgeDays: num(process.env.MAX_REPO_AGE_DAYS, 180), // 仓库半年没动静就不看
   maxFileAgeDays: num(process.env.MAX_FILE_AGE_DAYS, 180), // 单个 js 文件半年没更新也不看
-  maxRepos: num(process.env.MAX_REPOS, 60),
-  maxFilesPerRepo: num(process.env.MAX_FILES_PER_REPO, 15),
-  maxCommitLookups: num(process.env.MAX_COMMIT_LOOKUPS, 600),
-  maxCandidates: num(process.env.MAX_CANDIDATES, 120),
+  maxRepos: num(process.env.MAX_REPOS, 160),
+  maxFilesPerRepo: num(process.env.MAX_FILES_PER_REPO, 30),
+  maxCommitLookups: num(process.env.MAX_COMMIT_LOOKUPS, 2500),
+  maxCandidates: num(process.env.MAX_CANDIDATES, 300),
   targetCount: num(process.env.TARGET_COUNT, 10),
 
   // ── 文件体积过滤 ────────────────────────────────────────
@@ -67,7 +71,7 @@ export const CONFIG = {
   retryTimeoutMs: num(process.env.RETRY_TIMEOUT_MS, 16_000), // 超时后重试一次，给冷启动的服务留时间
   probeTimeoutMs: 12_000, // 单条链接探测上限
   candidateTimeoutMs: 35_000, // 单个候选整体测试上限
-  testBudgetMs: num(process.env.TEST_BUDGET_MS, 10 * 60_000), // 整轮测试总预算，到点只跑完手上的
+  testBudgetMs: num(process.env.TEST_BUDGET_MS, 20 * 60_000), // 整轮测试总预算，到点只跑完手上的
   maxPlatformsPerSource: 5, // 一个脚本最多测几个平台
   maxAttemptsPerPlatform: 4, // 单个平台最多试几次，防止死源把时间耗光
   maxSamplesPerPlatform: 3,
