@@ -1,366 +1,418 @@
-const { EVENT_NAMES, request, on, send, env, version } = globalThis.lx;
+const { EVENT_NAMES, request, on, send } = globalThis.lx
 
-const CHKSZ_APIKEY = '';
+const QUALITYS = ['128k', '320k', 'flac', 'flac24bit']
 
-const KW_DECRYPT_PROXY = {
-  url: '',
-  allowEncryptedLossless: false,
-  urlParamName: 'url',
-  ekeyParamName: 'ekey'
-};
+const QUALITY_FALLBACK = {
+  '128k': ['128k'],
+  '320k': ['320k', '128k'],
+  flac: ['flac', '320k', '128k'],
+  flac24bit: ['flac24bit', 'flac', '320k', '128k'],
+}
 
-const PLATFORMS = ['wy', 'tx', 'kw', 'kg', 'mg'];
-const PLATFORM_NAMES = {
-  wy: '\u7f51\u6613\u4e91\u97f3\u4e50', tx: 'QQ\u97f3\u4e50', kw: '\u9177\u6211\u97f3\u4e50', kg: '\u9177\u72d7\u97f3\u4e50', mg: '\u54aa\u5495\u97f3\u4e50'
-};
+const httpRequest = (url, options) => new Promise((resolve, reject) => {
+  request(url, options, (err, resp) => {
+    if (err) return reject(err)
+    resolve(resp)
+  })
+})
 
-const MUSIC_QUALITIES = {
-  wy: ['128k', '192k', '320k', 'flac', 'flac24bit', 'hires', 'jyeffect', 'sky', 'jymaster'],
-  tx: ['128k', '192k', '320k', 'flac', 'flac24bit', 'hires', 'atmos', 'master'],
-  kw: ['128k', '320k', 'flac', 'flac24bit', 'hires'],
-  kg: ['128k', '320k', 'flac', 'flac24bit', 'hires'],
-  mg: ['128k', '320k', 'flac', 'flac24bit']
-};
+const fillTemplate = (tpl, vars) => {
+  if (typeof tpl === 'string') {
+    return tpl.replace(/\{(\w+)\}/g, (m, k) => {
+      const v = vars[k]
+      return v === undefined || v === null ? '' : String(v)
+    })
+  }
+  if (Array.isArray(tpl)) return tpl.map(v => fillTemplate(v, vars))
+  if (tpl && typeof tpl === 'object') {
+    const o = {}
+    for (const k of Object.keys(tpl)) o[k] = fillTemplate(tpl[k], vars)
+    return o
+  }
+  return tpl
+}
 
-const QUALITY_ORDER = ['jymaster', 'sky', 'jyeffect', 'master', 'hires', 'flac24bit', 'atmos', 'flac', '320k', '192k', '128k'];
-
-const API = {
-  
-  kgAnnie: 'https://api.music.lerd.dpdns.org/kg',
-  
-  txVkeys: 'https://api.vkeys.cn/v2/music/tencent/geturl',
-  
-  kwMobi: 'http://nmobi.kuwo.cn/mobi.s',
-  
-  wyWeb: 'https://c.wwwweb.top/music/url',
-  
-  xhBackend: 'https://yy.zddyr.top/lx/api/',
-  
-  xhBackendFallback: 'https://zrcdy.dpdns.org/lx/api/',
-  
-  gdStudio: 'https://music-api.gdstudio.xyz/api.php',
-  
-  chkszWy: 'https://api.chksz.com/api/163_music',
-  chkszTx: 'https://api.chksz.com/api/qq_music',
-  
-  qsVip: 'https://api.qs.vip/music/',
-  qsVipFallback: 'https://api.qs.la/music/'
-};
-
-const QUALITY_MAP = {
-  kg: { '128k': '128k', '320k': '320k', 'flac': 'flac', 'flac24bit': 'flac24bit', 'hires': 'flac24bit' },
-  tx: { '128k': '6', '192k': '7', '320k': '8', 'flac': '10', 'flac24bit': '11', 'hires': '11', 'atmos': '13', 'master': '14' },
-  kw: { '128k': '128kmp3', '320k': '320kmp3', 'flac': '2000kflac', 'flac24bit': '4000kflac', 'hires': '4000kflac' },
-  wy: { '128k': '128k', '192k': '128k', '320k': '320k', 'flac': 'flac', 'flac24bit': 'flac24bit', 'hires': 'hires', 'jyeffect': 'hires', 'sky': 'atmos', 'jymaster': 'master' },
-  mg: { '128k': '128k', '320k': '320k', 'flac': 'flac', 'flac24bit': 'flac24bit' }
-};
-
-const GD_BR_MAP = { '128k': '128', '192k': '192', '320k': '320', 'flac': '740', 'flac24bit': '999', 'hires': '999' };
-const CHKSZ_WY_LEVEL = { '128k': 'standard', '192k': 'exhigh', '320k': 'exhigh', 'flac': 'lossless', 'flac24bit': 'hires', 'hires': 'hires', 'jyeffect': 'jyeffect', 'sky': 'sky', 'jymaster': 'jymaster' };
-const CHKSZ_TX_SIZE = { '128k': '128k', '192k': '320k', '320k': '320k', 'flac': 'flac', 'flac24bit': 'hires', 'hires': 'hires', 'atmos': 'master', 'master': 'master' };
-
-const httpFetch = (url, options = {}) => new Promise((resolve, reject) => {
-  request(url, { timeout: 5000, ...options }, (err, resp) => {
-    if (err) return reject(err);
-    let body = resp.body;
-    if (typeof body === 'string') {
-      const t = body.trim();
-      if (t.startsWith('{') || t.startsWith('[')) {
-        try { body = JSON.parse(t); } catch (e) {}
-      }
+const hasPlaceholder = (obj, name) => {
+  const needle = '{' + name + '}'
+  if (typeof obj === 'string') return obj.includes(needle)
+  if (obj && typeof obj === 'object') {
+    for (const k of Object.keys(obj)) {
+      if (hasPlaceholder(obj[k], name)) return true
     }
-    resolve({ statusCode: resp.statusCode, headers: resp.headers || {}, body });
-  });
-});
-
-function mapQuality(quality, avail) {
-  if (avail.includes(quality)) return quality;
-  for (const q of QUALITY_ORDER) {
-    if (avail.includes(q)) return q;
   }
-  return avail[0] || '128k';
+  return false
 }
 
-function getSongId(info) {
-  return info?.hash || info?.songmid || info?.id || info?.rid || '';
-}
-
-const cache = new Map();
-const CACHE_TTL = 6 * 60 * 60 * 1000; 
-const MAX_CACHE_SIZE = 500;
-
-function getCache(key) {
-  const entry = cache.get(key);
-  if (!entry) return null;
-  if (Date.now() - entry.time > CACHE_TTL) {
-    cache.delete(key);
-    return null;
+const getByPath = (obj, path) => {
+  if (obj === null || obj === undefined) return undefined
+  let cur = obj
+  for (const part of String(path).split('.')) {
+    if (cur === null || cur === undefined || typeof cur !== 'object') return undefined
+    cur = cur[part]
   }
-  return entry.data;
+  return cur
 }
 
-function setCache(key, data) {
-  cache.set(key, { data, time: Date.now() });
-  if (cache.size > MAX_CACHE_SIZE) {
-    const first = cache.keys().next().value;
-    if (first) cache.delete(first);
+const normalizeUrl = (val) => {
+  if (typeof val !== 'string') return null
+  const s = val.trim()
+  if (!s) return null
+  if (/^https?:\/\//i.test(s)) return s
+  if (/^\/\//.test(s)) return 'https:' + s
+  return null
+}
+
+const pickUrl = (obj, fields) => {
+  if (obj === null || obj === undefined) return null
+  const direct = normalizeUrl(obj)
+  if (direct) return direct
+  if (typeof obj !== 'object') return null
+  for (const f of (fields && fields.length ? fields : ['url', 'data.url', 'playUrl'])) {
+    const u = normalizeUrl(getByPath(obj, f))
+    if (u) return u
   }
+  return null
 }
 
-async function resolveKgAnnie(info, quality) {
-  const hash = info.SQFileHash || info.HQFileHash || info.FileHash || info.hash || info.songmid;
-  if (!hash) throw new Error('\u7f3a\u5c11\u9177\u72d7\u6b4c\u66f2hash');
-  const type = QUALITY_MAP.kg[quality] || '128k';
-  const resp = await httpFetch(API.kgAnnie, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type, musicInfo: { source: 'kg', hash } })
-  });
-  if (resp.body?.code === 200 && resp.body?.data?.url) return resp.body.data.url;
-  throw new Error(resp.body?.message || `\u9177\u72d7\u5b89\u59ae\u83b7\u53d6\u5931\u8d25(code:${resp.body?.code})`);
+const randomString = (len) => {
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789'
+  let s = ''
+  for (let i = 0; i < len; i++) s += chars[Math.floor(Math.random() * chars.length)]
+  return s
 }
 
-async function resolveTxVkeys(info, quality) {
-  const mid = info.songmid;
-  if (!mid) throw new Error('\u7f3a\u5c11QQ songmid');
-  const qc = QUALITY_MAP.tx[quality] || '6';
-  const resp = await httpFetch(`${API.txVkeys}?mid=${mid}&quality=${qc}`);
-  if (resp.body?.code === 200 && resp.body?.data?.url) return resp.body.data.url;
-  throw new Error(resp.body?.message || `QQ vkeys\u83b7\u53d6\u5931\u8d25(code:${resp.body?.code})`);
-}
-
-async function resolveKwMobi(info, quality) {
-  const rid = info.rid || info.hash || info.songmid || info.id;
-  if (!rid) throw new Error('\u7f3a\u5c11\u9177\u6211\u6b4c\u66f2ID');
-  const br = QUALITY_MAP.kw[quality];
-  if (!br) throw new Error('\u4e0d\u652f\u6301\u7684\u9177\u6211\u97f3\u8d28');
-  const params = {
-    f: 'web', user: '0',
-    source: 'kwplayerhd_ar_4.3.0.8_tianbao_T1A_qirui.apk',
-    type: 'convert_url_with_sign', rid, br
-  };
-  const qs = Object.keys(params).map(k => `${k}=${encodeURIComponent(params[k])}`).join('&');
-  const resp = await httpFetch(`${API.kwMobi}?${qs}`);
-  if (resp.body?.code === 200 && resp.body?.data?.url) return resp.body.data.url;
-  throw new Error(resp.body?.msg || `\u9177\u6211mobi\u83b7\u53d6\u5931\u8d25(code:${resp.body?.code})`);
-}
-
-async function resolveWyWeb(info, quality) {
-  const id = info.songmid || info.id || info.hash;
-  if (!id) throw new Error('\u7f3a\u5c11\u7f51\u6613\u6b4c\u66f2ID');
-  const level = QUALITY_MAP.wy[quality] || 'flac';
-  const resp = await httpFetch(API.wyWeb, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: { source: 'wy', musicId: id, quality: level }
-  });
-  const b = resp.body;
-  if (b?.code === 200 && b?.url) return b.url;
-  throw new Error(b?.message || `\u7f51\u6613web\u83b7\u53d6\u5931\u8d25(code:${b?.code})`);
-}
-
-async function resolveXhBackend(platform, info, quality, baseUrl) {
-  const sourceMap = { wy: 'netease', tx: 'qq', kw: 'kw', kg: 'kg', mg: 'migu' };
-  const source = sourceMap[platform] || platform;
-  const params = { source, quality: quality || '' };
-  params.songmid = info.songmid || info.id || '';
-  params.name = info.name || '';
-  params.singer = info.singer || '';
-  params.albumName = info.albumName || info.album || '';
-  params.interval = info.interval || '';
-
-  if (platform === 'kg') {
-    const types = info._types || {};
-    params.mainHash = info.hash || '';
-    if (types[quality]?.hash) params.hash = types[quality].hash;
-    params.albumId = info.albumId || '';
+const b64 = (str) => {
+  const bytes = []
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i)
+    if (c < 0x80) bytes.push(c)
+    else if (c < 0x800) bytes.push(0xC0 | (c >> 6), 0x80 | (c & 63))
+    else bytes.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63))
   }
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  let out = ''
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i]
+    const b1 = bytes[i + 1]
+    const b2 = bytes[i + 2]
+    out += chars[b0 >> 2]
+    out += chars[((b0 & 3) << 4) | (b1 === undefined ? 0 : b1 >> 4)]
+    out += b1 === undefined ? '=' : chars[((b1 & 15) << 2) | (b2 === undefined ? 0 : b2 >> 6)]
+    out += b2 === undefined ? '=' : chars[b2 & 63]
+  }
+  return out
+}
 
-  const qs = Object.keys(params).map(k => `${encodeURIComponent(k)}=${encodeURIComponent(params[k])}`).join('&');
-  const url = `${baseUrl}?${qs}`;
-  const resp = await httpFetch(url);
-  const data = resp.body;
-  if (data?.code === 200 && data?.url) {
+let yyDeviceId = ''
+let yyToken = ''
+let yyTokenTime = 0
+const yyBefore = (req) => {
+  const now = Date.now()
+  if (!yyDeviceId) yyDeviceId = 'lx-online-' + randomString(6) + String(Math.floor(now / 1000))
+  if (!yyToken || now - yyTokenTime > 300000) {
+    const payload = JSON.stringify({
+      device_id: yyDeviceId,
+      ip: '0.0.0.0',
+      timestamp: Math.floor(now / 1000),
+      random: randomString(10),
+    })
+    yyToken = b64(payload)
+    yyTokenTime = now
+  }
+  req.headers = Object.assign({}, req.headers || {}, {
+    'X-Token': yyToken,
+    'X-Client': 'YYMusicSource/v1.0.0 (Android)',
+  })
+  return req
+}
+
+const SOURCE_APIS = {
+  kw: [
+    {
+      api: 'https://musicserver.haitangw.cc/v1/music/resolve-url',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0' },
+      body: { source: 'kw', rid: '{id}', level: '{quality}' },
+      idField: ['hash', 'songmid', 'rid', 'id'],
+      urlField: ['data.url'],
+      quality: { atmos: 'atmos', atmos_plus: 'atmos_plus', master: 'master' },
+    },
+    {
+      api: 'http://nmobi.kuwo.cn/mobi.s?f=web&user=0&source=kwplayerhd_ar_6.6.6.6_tianbao_T1A_qirui.apk&type=convert_url_with_sign&rid={id}&br={quality}',
+      idField: ['rid', 'hash', 'songId', 'id', 'songmid'],
+      urlField: ['data.url'],
+      quality: {
+        '128k': '128kmp3', '320k': '320kmp3', flac: '2000kflac', flac24bit: '4000kflac',
+        hires: '4000kflac', atmos: '20201kmflac', atmos_plus: '20501kmflac', master: '20900kmflac',
+      },
+      headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36' },
+    },
+    {
+      
+      api: 'https://antiserver.kuwo.cn/anti.s?type=convert_url&rid={id}&format=mp3&response=url',
+      idField: ['rid', 'songmid', 'id', 'hash'],
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      urlField: [],
+    },
+  ],
+  kg: [
+    {
+      api: 'http://103.79.184.97/api/music/url?source=kg&songId={id}&quality={quality}&key=6C1F-53W0-GRKI-EVFG',
+      idField: ['hash', 'songmid', 'id', 'rid'],
+      headers: { 'User-Agent': 'Mozilla/5.0', 'X-Card-Key': '6C1F-53W0-GRKI-EVFG' },
+      urlField: ['url', 'data.url'],
+      quality: { '128k': '128k', '320k': '320k', flac: 'flac' },
+    },
+    {
+      api: 'https://yy.zddyr.top/lx/api/?source=kg&quality={quality}&mainHash={id}',
+      idField: ['hash', 'songmid', 'id', 'rid'],
+      urlField: ['url'],
+      quality: { '128k': '128k', '320k': '320k', flac: 'flac', hires: 'hires' },
+      before: yyBefore,
+    },
+    {
+      api: 'https://musicserver.haitangw.cc/v1/music/resolve-url',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0' },
+      body: { source: 'kg', rid: '{id}', level: '{quality}' },
+      idField: ['hash', 'songmid', 'id', 'rid'],
+      urlField: ['data.url'],
+      quality: {
+        '128k': 'standard', '320k': 'exhigh', flac: 'lossless', hires: 'hires', atmos: 'atmos', master: 'clear',
+      },
+    },
+    {
+      
+      api: 'https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash={id}',
+      idField: ['hash', 'songmid', 'id', 'rid'],
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      urlField: ['url'],
+    },
+  ],
+  tx: [
+    {
+      api: 'http://103.79.184.97/api/music/url?source=tx&songId={id}&quality={quality}&key=6C1F-53W0-GRKI-EVFG',
+      idField: ['songmid', 'id', 'hash'],
+      headers: { 'User-Agent': 'Mozilla/5.0', 'X-Card-Key': '6C1F-53W0-GRKI-EVFG' },
+      urlField: ['url', 'data.url'],
+      quality: { '128k': '128k', '320k': '320k', flac: 'flac', flac24bit: 'flac24bit' },
+    },
+    {
+      api: 'https://yy.zddyr.top/lx/api/?source=tx&songmid={id}&quality={quality}',
+      idField: ['songmid', 'id', 'hash'],
+      urlField: ['url'],
+      quality: { '128k': '128k', '320k': '320k', flac: 'flac', hires: 'hires' },
+      before: yyBefore,
+    },
+    {
+      api: 'https://tang.api.s01s.cn/music_open_api.php?mid={id}',
+      idField: ['songmid', 'id', 'hash'],
+      quality: {
+        '128k': 'song_play_url_standard', '320k': 'song_play_url_hq', flac: 'song_play_url_sq',
+        flac24bit: 'song_play_url_pq', atmos: 'song_play_url_pq',
+      },
+      after: (data) => {
+        if (!data || typeof data !== 'object') return null
+        for (const f of ['song_play_url_pq', 'song_play_url_sq', 'song_play_url_hq', 'song_play_url_standard', 'song_play_url_fq', 'song_play_url']) {
+          const v = data[f]
+          if (typeof v === 'string' && v.trim()) return v
+        }
+        return null
+      },
+    },
+    {
+      api: 'https://musicserver.haitangw.cc/v1/music/resolve-url',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0' },
+      body: { source: 'tx', rid: '{id}', level: '{quality}' },
+      idField: ['songmid', 'id', 'hash'],
+      urlField: ['data.url'],
+      quality: {
+        '128k': 'standard', '320k': 'exhigh', flac: 'lossless', flac24bit: 'hires', hires: 'hires',
+        atmos: '1999', atmos_plus: '2999', master: 'jymaster',
+      },
+    },
+  ],
+  wy: [
+    {
+      api: 'https://c.wwwweb.top/music/url',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'lx-\u006dusic-desktop/2.10.1' },
+      body: { source: 'wy', musicId: '{id}', quality: '{quality}' },
+      idField: ['hash', 'songmid'],
+      urlField: ['url'],
+      quality: {
+        '128k': '128k', '320k': '320k', flac: 'flac', flac24bit: 'flac24bit', hires: 'hires',
+        atmos: 'atmos', master: 'master',
+      },
+      after: (data) => {
+        if (data && data.code === 200 && typeof data.url === 'string' && data.url) return data.url
+        return null
+      },
+    },
+    {
+      api: 'https://musicserver.haitangw.cc/v1/music/resolve-url',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0' },
+      body: { source: 'wy', rid: '{id}', level: '{quality}' },
+      idField: ['songmid', 'id', 'hash'],
+      urlField: ['data.url'],
+      quality: {
+        '128k': 'standard', '320k': 'exhigh', flac: 'lossless', flac24bit: 'hires', hires: 'hires',
+        atmos: 'jyeffect', master: 'jymaster',
+      },
+    },
+    {
+      api: 'https://yy.zddyr.top/lx/api/?source=wy&songmid={id}&quality={quality}',
+      idField: ['hash', 'songmid', 'id'],
+      urlField: ['url', 'data.url'],
+      quality: { '128k': '128k', '320k': '320k', flac: 'flac', hires: 'hires' },
+      before: yyBefore,
+    },
+    {
+      api: 'https://mcp.nianxinxz.com/share/ceshi/wy.php?id={id}&level={quality}',
+      idField: ['hash', 'songmid', 'id'],
+      urlField: ['url'],
+      quality: {
+        '128k': 'standard', '320k': 'exhigh', flac: 'lossless', flac24bit: 'hires', hires: 'hires',
+        master: 'jymaster', atmos: 'jyeffect',
+      },
+      after: (data) => {
+        if (data && data.code === 200 && typeof data.url === 'string' && data.url) return data.url
+        return null
+      },
+    },
+    {
+      api: 'http://103.79.184.97/api/music/url?platform=wy&songId={id}&quality={quality}&key=6C1F-53W0-GRKI-EVFG',
+      idField: ['songmid', 'songId', 'id', 'hash'],
+      headers: { 'User-Agent': 'lx-\u006dusic-mobile/2.0.0', 'X-Card-Key': '6C1F-53W0-GRKI-EVFG' },
+      urlField: ['url', 'data.url', 'data'],
+      quality: { '128k': '128k', '320k': '320k', flac: 'flac', flac24bit: 'flac24bit', hires: 'hires' },
+    },
+    {
+      
+      api: 'https://node.api.xfabe.com/api/wangyi/music?type=mp3&id={id}',
+      idField: ['songmid', 'id', 'hash'],
+      direct: true,
+    },
+  ],
+  mg: [
+    {
+      api: 'https://yy.zddyr.top/lx/api/?source=migu&songmid={id}&quality={quality}',
+      idField: ['songmid', 'id', 'hash'],
+      urlField: ['url', 'data.url'],
+      quality: { '128k': '128k', '320k': '320k', flac: 'flac', hires: 'hires' },
+      before: yyBefore,
+    },
+    {
+      api: 'https://oiapi.net/api/MiGu_Music?msg={keyword}&br={quality}&n=1',
+      idField: ['songmid', 'id', 'hash'],
+      urlField: ['data.url', 'url'],
+      quality: { '128k': 'LQ', '320k': 'HQ', flac: 'SQ', hires: 'SQ' },
+    },
+  ],
+}
+
+const SOURCE_NAMES = { kw: '\u9177\u6211\u97f3\u4e50', kg: '\u9177\u72d7\u97f3\u4e50', tx: 'QQ\u97f3\u4e50', wy: '\u7f51\u6613\u4e91\u97f3\u4e50', mg: '\u54aa\u5495\u97f3\u4e50' }
+
+const pickId = (source, api, musicInfo, quality) => {
+  for (const field of api.idField || []) {
+    let v = musicInfo[field]
     
-    if (platform === 'kw' && KW_DECRYPT_PROXY.allowEncryptedLossless && data.ekey && KW_DECRYPT_PROXY.url) {
-      return `${KW_DECRYPT_PROXY.url}?${KW_DECRYPT_PROXY.urlParamName}=${encodeURIComponent(data.url)}&${KW_DECRYPT_PROXY.ekeyParamName}=${encodeURIComponent(data.ekey)}`;
+    if (source === 'kg' && field === 'hash' && Array.isArray(musicInfo.types)) {
+      const hit = musicInfo.types.find(t => t && t.type === quality && t.hash)
+      if (hit) v = hit.hash
     }
-    return data.url;
+    if (v !== undefined && v !== null && String(v).trim() !== '') return String(v).trim()
   }
-  throw new Error(data?.msg || `\u661f\u6d77\u540e\u7aef\u83b7\u53d6\u5931\u8d25(code:${data?.code})`);
+  return ''
 }
 
-async function resolveWyGdStudio(info, quality) {
-  const id = info.songmid || info.id || info.hash;
-  if (!id) throw new Error('\u7f3a\u5c11\u7f51\u6613\u6b4c\u66f2ID');
-  const br = GD_BR_MAP[quality] || '320';
-  const url = `${API.gdStudio}?use_xbridge3=true&loader_name=forest&need_sec_link=1&sec_link_scene=im&theme=light&types=url&source=netease&id=${id}&br=${br}`;
-  const resp = await httpFetch(url);
-  if (resp.body?.url) return resp.body.url;
+const keywordOf = (musicInfo) => {
+  const n = musicInfo.name || musicInfo.songname || ''
+  return String(n).trim()
+}
+
+const tryApi = async (source, api, musicInfo, quality, deadline) => {
+  const q = (api.quality && api.quality[quality]) || quality
+  const vars = { id: pickId(source, api, musicInfo, quality), keyword: keywordOf(musicInfo), quality: q }
+  if (hasPlaceholder([api.api, api.body, api.headers], 'id') && !vars.id) throw new Error('\u7f3a\u5c11id\u5b57\u6bb5')
+  if (hasPlaceholder([api.api, api.body, api.headers], 'keyword') && !vars.keyword) throw new Error('\u7f3a\u5c11\u6b4c\u66f2\u540d')
+  if (Date.now() > deadline) throw new Error('\u8d85\u65f6')
+
+  let req = {
+    url: fillTemplate(api.api, vars),
+    method: api.method || 'GET',
+    headers: fillTemplate(api.headers, vars),
+    body: fillTemplate(api.body, vars),
+  }
+  if (api.before) req = api.before(req) || req
+
   
-  if (quality === 'hires' || quality === 'flac24bit') {
-    const fallbackUrl = `${API.gdStudio}?use_xbridge3=true&loader_name=forest&need_sec_link=1&sec_link_scene=im&theme=light&types=url&source=netease&id=${id}&br=740`;
-    const resp2 = await httpFetch(fallbackUrl);
-    if (resp2.body?.url) return resp2.body.url;
+  if (api.direct) return normalizeUrl(req.url)
+
+  const timeout = Math.max(1, Math.min(8000, deadline - Date.now()))
+  const resp = await httpRequest(req.url, {
+    method: req.method,
+    headers: req.headers,
+    body: req.body,
+    timeout,
+  }).catch(err => { throw err })
+
+  let data = resp && resp.body !== undefined ? resp.body : resp
+  if (typeof data === 'string') {
+    const t = data.trim()
+    if (/^https?:\/\//i.test(t)) return normalizeUrl(t)
+    try { data = JSON.parse(t) } catch (_) {}
   }
-  throw new Error(resp.body?.msg || 'GD Studio\u83b7\u53d6\u5931\u8d25');
+  if (api.after) {
+    const r = api.after(data)
+    if (r) return normalizeUrl(r) || (typeof r === 'string' ? r : null)
+    throw new Error('\u89e3\u6790\u5931\u8d25')
+  }
+  return pickUrl(data, api.urlField)
 }
 
-async function resolveWyChksz(info, quality) {
-  if (!CHKSZ_APIKEY) throw new Error('ChKSz\u672a\u914d\u7f6eapikey');
-  const id = info.songmid || info.id || info.hash;
-  if (!id) throw new Error('\u7f3a\u5c11\u7f51\u6613\u6b4c\u66f2ID');
-  const level = CHKSZ_WY_LEVEL[quality];
-  if (!level) throw new Error(`ChKSz\u4e0d\u652f\u6301\u7f51\u6613\u97f3\u8d28:${quality}`);
-  const resp = await httpFetch(`${API.chkszWy}?id=${id}&level=${level}&apikey=${encodeURIComponent(CHKSZ_APIKEY)}`);
-  if (resp.body?.code === 200 && resp.body?.data?.url) return resp.body.data.url;
-  throw new Error(resp.body?.msg || 'ChKSz\u7f51\u6613\u83b7\u53d6\u5931\u8d25');
-}
-
-async function resolveTxChksz(info, quality) {
-  if (!CHKSZ_APIKEY) throw new Error('ChKSz\u672a\u914d\u7f6eapikey');
-  const mid = info.songmid || info.id;
-  if (!mid) throw new Error('\u7f3a\u5c11QQ mid');
-  const size = CHKSZ_TX_SIZE[quality];
-  if (!size) throw new Error(`ChKSz\u4e0d\u652f\u6301QQ\u97f3\u8d28:${quality}`);
-  const resp = await httpFetch(`${API.chkszTx}?mid=${mid}&size=${size}&type=json&apikey=${encodeURIComponent(CHKSZ_APIKEY)}`);
-  if (resp.body?.code === 200 && resp.body?.url) return resp.body.url;
-  throw new Error(resp.body?.msg || 'ChKSz QQ\u83b7\u53d6\u5931\u8d25');
-}
-
-async function searchQsVip(keywords, page = 1, pageSize = 30) {
-  if (!keywords) return { isEnd: true, list: [] };
-  const urls = [API.qsVip, API.qsVipFallback];
-  let lastErr = null;
-  for (const baseUrl of urls) {
-    try {
-      const url = `${baseUrl}?act=search&keywords=${encodeURIComponent(keywords)}&page=${page}&pagesize=${pageSize}&type=music`;
-      const resp = await httpFetch(url);
-      const data = resp.body;
-      if (data?.code === 200 && Array.isArray(data?.data?.list)) {
-        const list = data.data.list.map(item => ({
-          id: item.id || '',
-          songmid: item.id || '',
-          hash: item.id || '',
-          name: item.name || '',
-          singer: item.singer || item.artist || '',
-          albumName: item.albumName || item.album || '',
-          duration: item.duration || 0,
-          pic: item.pic || item.cover || ''
-        }));
-        const total = Number(data.data.total) || list.length;
-        return { isEnd: list.length < pageSize, list, total };
+const getMusicUrl = async (source, musicInfo, quality) => {
+  const apis = SOURCE_APIS[source]
+  if (!apis || !apis.length) throw new Error('\u4e0d\u652f\u6301\u7684\u97f3\u6e90: ' + source)
+  const qualitys = QUALITY_FALLBACK[quality] || [quality]
+  const deadline = Date.now() + 20000
+  const errors = []
+  for (const q of qualitys) {
+    for (const api of apis) {
+      try {
+        const url = await tryApi(source, api, musicInfo, q, deadline)
+        if (url) return url
+        errors.push('empty')
+      } catch (err) {
+        errors.push((err && err.message) || String(err))
       }
-      lastErr = new Error(data?.msg || 'QSVIP\u641c\u7d22\u5f02\u5e38');
-    } catch (e) {
-      lastErr = e;
     }
   }
-  throw lastErr || new Error('QSVIP\u641c\u7d22\u5168\u90e8\u5931\u8d25');
+  throw new Error('\u5168\u90e8\u7ebf\u8def\u5931\u8d25: ' + errors.slice(0, 8).join(' | '))
 }
 
-const extraCache = new Map();
-
-async function fetchMusicUrl(platform, info, quality) {
-  const actualQuality = mapQuality(quality, MUSIC_QUALITIES[platform] || ['128k', '320k', 'flac']);
-  const id = info.hash || info.songmid || info.id;
-  if (!id) throw new Error('\u7f3a\u5c11\u6b4c\u66f2\u6807\u8bc6\u7b26');
-
-  
-  const chains = {
-    wy: [
-      { name: 'ChKSz\u7f51\u6613', fn: () => resolveWyChksz(info, actualQuality) },
-      { name: 'GD Studio', fn: () => resolveWyGdStudio(info, actualQuality) },
-      { name: 'c.wwwweb.top', fn: () => resolveWyWeb(info, actualQuality) },
-      { name: '\u661f\u6d77\u540e\u7aef', fn: () => resolveXhBackend('wy', info, actualQuality, API.xhBackend) },
-      { name: '\u661f\u6d77\u540e\u7aef(\u5907)', fn: () => resolveXhBackend('wy', info, actualQuality, API.xhBackendFallback) }
-    ],
-    tx: [
-      { name: 'ChKSz QQ', fn: () => resolveTxChksz(info, actualQuality) },
-      { name: 'vkeys QQ', fn: () => resolveTxVkeys(info, actualQuality) },
-      { name: '\u661f\u6d77\u540e\u7aef', fn: () => resolveXhBackend('tx', info, actualQuality, API.xhBackend) },
-      { name: '\u661f\u6d77\u540e\u7aef(\u5907)', fn: () => resolveXhBackend('tx', info, actualQuality, API.xhBackendFallback) }
-    ],
-    kw: [
-      { name: '\u661f\u6d77\u540e\u7aef', fn: () => resolveXhBackend('kw', info, actualQuality, API.xhBackend) },
-      { name: '\u9177\u6211mobi', fn: () => resolveKwMobi(info, actualQuality) },
-      { name: '\u661f\u6d77\u540e\u7aef(\u5907)', fn: () => resolveXhBackend('kw', info, actualQuality, API.xhBackendFallback) }
-    ],
-    kg: [
-      { name: '\u9177\u72d7\u5b89\u59ae', fn: () => resolveKgAnnie(info, actualQuality) },
-      { name: '\u661f\u6d77\u540e\u7aef', fn: () => resolveXhBackend('kg', info, actualQuality, API.xhBackend) },
-      { name: '\u661f\u6d77\u540e\u7aef(\u5907)', fn: () => resolveXhBackend('kg', info, actualQuality, API.xhBackendFallback) }
-    ],
-    mg: [
-      { name: '\u661f\u6d77\u540e\u7aef', fn: () => resolveXhBackend('mg', info, actualQuality, API.xhBackend) },
-      { name: '\u661f\u6d77\u540e\u7aef(\u5907)', fn: () => resolveXhBackend('mg', info, actualQuality, API.xhBackendFallback) }
-    ]
-  };
-
-  const chain = chains[platform];
-  if (!chain) throw new Error(`\u4e0d\u652f\u6301\u7684\u5e73\u53f0: ${platform}`);
-
-  const errors = [];
-  for (const provider of chain) {
-    try {
-      const url = await provider.fn();
-      if (typeof url === 'string' && url.startsWith('http')) {
-        extraCache.set(id, { provider: provider.name });
-        return url;
-      }
-      errors.push(`${provider.name}: \u8fd4\u56de\u65e0\u6548URL`);
-    } catch (e) {
-      errors.push(`${provider.name}: ${e.message}`);
-    }
+on(EVENT_NAMES.request, ({ source, action, info }) => {
+  switch (action) {
+    case 'musicUrl':
+      return getMusicUrl(source, info.musicInfo, info.type).catch(err => {
+        console.log(err)
+        return Promise.reject(err)
+      })
+    default:
+      return Promise.reject(new Error('\u4e0d\u652f\u6301\u7684 action: ' + action))
   }
-  throw new Error(`\u6240\u6709\u63a5\u53e3\u5747\u5931\u8d25: ${errors.join('; ')}`);
-}
+})
 
-on(EVENT_NAMES.request, async ({ action, source, info }) => {
-  if (!source || !PLATFORMS.includes(source)) {
-    throw new Error(`\u4e0d\u652f\u6301\u7684\u97f3\u4e50\u6e90: ${source}`);
-  }
-
-  
-  if (action === 'search') {
-    const keywords = info?.text || '';
-    const page = info?.page || 1;
-    const pageSize = info?.limit || 30;
-    return searchQsVip(keywords, page, pageSize);
-  }
-
-  
-  if (action === 'musicUrl') {
-    if (!info?.musicInfo || !info?.type) throw new Error('\u53c2\u6570\u4e0d\u5b8c\u6574');
-    return fetchMusicUrl(source, info.musicInfo, info.type);
-  }
-
-  
-  if (action === 'lyric') {
-    return { lyric: '', tlyric: '' };
-  }
-
-  
-  if (action === 'pic') {
-    const id = info?.musicInfo?.hash || info?.musicInfo?.songmid || info?.musicInfo?.id;
-    return null;
-  }
-
-  throw new Error(`\u4e0d\u652f\u6301\u7684\u64cd\u4f5c: ${action}`);
-});
-
-const sources = {};
-PLATFORMS.forEach(p => {
-  sources[p] = {
-    name: PLATFORM_NAMES[p],
+const sources = {}
+for (const key of Object.keys(SOURCE_APIS)) {
+  sources[key] = {
+    name: SOURCE_NAMES[key] || key,
     type: 'music',
-    actions: ['search', 'musicUrl', 'lyric', 'pic'],
-    qualitys: MUSIC_QUALITIES[p]
-  };
-});
+    actions: ['musicUrl'],
+    qualitys: QUALITYS,
+  }
+}
 
-send(EVENT_NAMES.inited, {
-  status: true,
-  openDevTools: false,
-  sources
-});
+send(EVENT_NAMES.inited, { openDevTools: false, sources })
