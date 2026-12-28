@@ -121,33 +121,51 @@ export async function collectFromRepo (repo, state) {
     .sort((a, b) => Number(/源|source|lx/i.test(b.path)) - Number(/源|source|lx/i.test(a.path)))
     .slice(0, CONFIG.maxFilesPerRepo * 3)
 
-  for (const file of files) {
-    if (picked.length >= CONFIG.maxFilesPerRepo) break
-    if (state.commitLookups >= CONFIG.maxCommitLookups || budgetLow()) break
+  // 同一仓库内的 commits?path 查询并发跑（默认 8 路）：原来串行时 1680 次查询要 6 分多钟
+  const concurrency = Math.max(1, Math.min(CONFIG.collectConcurrency || 1, files.length))
+  const found = []
+  let cursor = 0
+  const worker = async () => {
+    while (true) {
+      if (found.length >= CONFIG.maxFilesPerRepo) return
+      if (state.commitLookups >= CONFIG.maxCommitLookups || budgetLow()) return
+      const index = cursor++
+      if (index >= files.length) return
+      const file = files[index]
 
-    state.commitLookups++
-    let commits = null
-    try {
-      commits = await gh(`/repos/${repo.full_name}/commits?path=${encodeURIComponent(file.path)}&per_page=1`)
-    } catch (err) {
-      log.warn(`查 ${repo.full_name}/${file.path} 提交记录失败：${err.message}`)
-      continue
+      state.commitLookups++
+      let commits = null
+      try {
+        commits = await gh(`/repos/${repo.full_name}/commits?path=${encodeURIComponent(file.path)}&per_page=1`)
+      } catch (err) {
+        log.warn(`查 ${repo.full_name}/${file.path} 提交记录失败：${err.message}`)
+        continue
+      }
+      const commit = Array.isArray(commits) ? commits[0] : null
+      if (!commit) continue
+
+      const iso = commit.commit?.committer?.date || commit.commit?.author?.date
+      const date = Date.parse(iso || 0)
+      if (!Number.isFinite(date) || date === 0) continue
+      if (Date.now() - date > CONFIG.maxFileAgeDays * DAY) continue
+
+      found.push({
+        order: index,
+        repo,
+        path: file.path,
+        size: file.size,
+        commitSha: commit.sha,
+        commitDate: date
+      })
     }
-    const commit = Array.isArray(commits) ? commits[0] : null
-    if (!commit) continue
+  }
+  await Promise.all(Array.from({ length: concurrency }, worker))
 
-    const iso = commit.commit?.committer?.date || commit.commit?.author?.date
-    const date = Date.parse(iso || 0)
-    if (!Number.isFinite(date) || date === 0) continue
-    if (Date.now() - date > CONFIG.maxFileAgeDays * DAY) continue
-
-    picked.push({
-      repo,
-      path: file.path,
-      size: file.size,
-      commitSha: commit.sha,
-      commitDate: date
-    })
+  // 并发完成后按原文件顺序排好，截到每仓库上限
+  found.sort((a, b) => a.order - b.order)
+  for (const item of found.slice(0, CONFIG.maxFilesPerRepo)) {
+    const { order, ...rest } = item
+    picked.push(rest)
   }
 
   return picked

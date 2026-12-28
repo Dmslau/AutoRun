@@ -28,25 +28,86 @@ send(EVENT_NAMES.inited, { status: true, sources: { kw: { name: '${tag}', qualit
 `
 }
 
-// ── 本地假 CDN：返回 40KB 的音频字节，用来验证链接探测逻辑 ──────────
+// ── 本地假 CDN：构造几段带真实头部信息的合成音频，验证链接探测和时长解析 ──
+function makeFakeFlac (seconds) {
+  const buf = Buffer.alloc(8192, 0x55)
+  buf.write('fLaC', 0, 'latin1')
+  buf[4] = 0x80 // 最后一个 metadata block，类型 STREAMINFO(0)
+  buf[5] = 0x00; buf[6] = 0x00; buf[7] = 0x22 // STREAMINFO 长度 34
+  const sampleRate = 44100
+  const channels = 2
+  const bps = 16
+  const totalSamples = BigInt(Math.round(sampleRate * seconds))
+  const packed = (BigInt(sampleRate) << 44n) | (BigInt(channels - 1) << 41n) | (BigInt(bps - 1) << 36n) | totalSamples
+  for (let i = 0; i < 8; i++) buf[18 + i] = Number((packed >> BigInt(8 * (7 - i))) & 0xffn)
+  return buf
+}
+
+function makeFakeMp3 (seconds, kbps = 128) {
+  const totalBytes = Math.floor((kbps * 1000 * seconds) / 8)
+  const buf = Buffer.alloc(totalBytes, 0x55)
+  // MPEG1 Layer III, 128kbps, 44100Hz, stereo
+  Buffer.from([0xff, 0xfb, 0x90, 0x00]).copy(buf, 0)
+  return buf
+}
+
+function makeFakeMp4 (seconds) {
+  const ftyp = Buffer.alloc(16)
+  ftyp.writeUInt32BE(16, 0)
+  ftyp.write('ftypM4A ', 4, 'latin1')
+  const mvhd = Buffer.alloc(28)
+  mvhd.writeUInt32BE(28, 0)
+  mvhd.write('mvhd', 4, 'latin1')
+  mvhd.writeUInt32BE(1000, 20) // timescale
+  mvhd.writeUInt32BE(seconds * 1000, 24) // duration
+  const moov = Buffer.concat([Buffer.from([0, 0, 0, 36]), Buffer.from('moov', 'latin1'), mvhd])
+  const buf = Buffer.alloc(8192, 0x55)
+  Buffer.concat([ftyp, moov]).copy(buf, 0)
+  return buf
+}
+
 function startServer () {
-  const payload = Buffer.concat([
-    Buffer.from('ID3'),
-    Buffer.alloc(40 * 1024, 0x55)
-  ])
-  const server = http.createServer((req, res) => {
-    if (req.url.startsWith('/ok')) {
-      res.writeHead(206, { 'content-type': 'audio/mpeg', 'content-length': payload.length })
-      res.end(payload)
-      return
+  const routes = {
+    '/ok': { type: 'audio/flac', body: makeFakeFlac(180) },
+    '/short': { type: 'audio/flac', body: makeFakeFlac(8) },
+    '/mp3': { type: 'audio/mpeg', body: makeFakeMp3(180, 128) },
+    '/mp4': { type: 'audio/mp4', body: makeFakeMp4(180) }
+  }
+  const pick = (url) => {
+    for (const [prefix, entry] of Object.entries(routes)) {
+      if (url.startsWith(prefix)) return entry
     }
-    if (req.url.startsWith('/html')) {
+    return null
+  }
+  const server = http.createServer((req, res) => {
+    const url = req.url || ''
+    if (url.startsWith('/html')) {
       res.writeHead(200, { 'content-type': 'text/html' })
       res.end('<html>blocked</html>')
       return
     }
-    res.writeHead(404)
-    res.end()
+    const entry = pick(url)
+    if (!entry) {
+      res.writeHead(404)
+      res.end()
+      return
+    }
+    const body = entry.body
+    const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '')
+    if (m) {
+      const start = Number(m[1])
+      const end = m[2] ? Math.min(Number(m[2]), body.length - 1) : body.length - 1
+      const slice = body.subarray(start, end + 1)
+      res.writeHead(206, {
+        'content-type': entry.type,
+        'content-length': slice.length,
+        'content-range': `bytes ${start}-${end}/${body.length}`
+      })
+      res.end(slice)
+      return
+    }
+    res.writeHead(200, { 'content-type': entry.type, 'content-length': body.length })
+    res.end(body)
   })
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
@@ -145,10 +206,29 @@ try {
   })
 
   await check('链接探测：音频通过，网页/404 不通过', async () => {
-    assert.equal((await probeAudio(`${base}/ok/a.mp3`)).ok, true)
+    const ok = await probeAudio(`${base}/ok/a.mp3`)
+    assert.equal(ok.ok, true)
+    assert.ok(Math.abs(ok.duration - 180) < 1)
     assert.equal((await probeAudio(`${base}/html/a.mp3`)).ok, false)
     assert.equal((await probeAudio(`${base}/missing.mp3`)).ok, false)
     assert.equal((await probeAudio('not-a-url')).ok, false)
+  })
+
+  await check('时长检测：过短提示音不通过，flac/mp3/mp4 能解析出正常时长', async () => {
+    const short = await probeAudio(`${base}/short/a.mp3`)
+    assert.equal(short.ok, false)
+    assert.match(short.reason, /时长过短/)
+    assert.equal(Math.round(short.duration), 8)
+
+    const mp3 = await probeAudio(`${base}/mp3/a.mp3`)
+    assert.equal(mp3.ok, true)
+    assert.equal(mp3.format, 'mp3')
+    assert.ok(mp3.duration > 170 && mp3.duration < 190, `mp3 duration=${mp3.duration}`)
+
+    const mp4 = await probeAudio(`${base}/mp4/a.m4a`)
+    assert.equal(mp4.ok, true)
+    assert.equal(mp4.format, 'mp4')
+    assert.ok(Math.abs(mp4.duration - 180) < 1, `mp4 duration=${mp4.duration}`)
   })
 
   await check('元信息解析：名称/版本/平台', async () => {
@@ -194,10 +274,14 @@ const https = require('https')
 const http = require('node:http')
 const axios = require('axios')
 const assert = require('node:assert')
+const vm = require('node:vm')
+const strictAssert = require('node:assert/strict')
 const { EVENT_NAMES, on, send } = global.lx
 assert.ok(typeof https.get === 'function')
 assert.ok(typeof http.request === 'function')
 assert.ok(typeof axios.get === 'function')
+assert.equal(vm.runInNewContext('1 + 1'), 2)
+assert.equal(typeof strictAssert.equal, 'function')
 assert.equal(fs.existsSync('/etc/passwd'), false)
 assert.equal(fs2.readdirSync('.').length, 0)
 on(EVENT_NAMES.request, () => '${base}/ok/mod.mp3')

@@ -57,6 +57,7 @@ jobs:
           MAX_REPOS: '200'
           MAX_FILES_PER_REPO: '30'
           MAX_COMMIT_LOOKUPS: '2500'
+          COLLECT_CONCURRENCY: '8'
           MAX_CANDIDATES: '300'
           TEST_BUDGET_MS: '1200000'
         run: node scripts/main.mjs

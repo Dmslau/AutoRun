@@ -46,6 +46,7 @@ async function tryPlatform (runner, platform, sampleList, qualities, deadlineAt)
                 sample: sample.label,
                 contentType: probe.contentType,
                 bytes: probe.bytes,
+                duration: probe.duration ?? null,
                 retried: round > 0,
                 urlHead: url.slice(0, 80)
               },

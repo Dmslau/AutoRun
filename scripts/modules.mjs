@@ -14,6 +14,7 @@ import nodeStringDecoder from 'node:string_decoder'
 import nodeAssert from 'node:assert'
 import nodeTimers from 'node:timers'
 import nodePerf from 'node:perf_hooks'
+import nodeVm from 'node:vm'
 import nodeQuerystring from 'node:querystring'
 import { Buffer } from 'node:buffer'
 
@@ -110,6 +111,8 @@ const MODULES = {
   tls: nodeTls,
   dns: nodeDns,
   assert: nodeAssert,
+  'assert/strict': nodeAssert.strict,
+  vm: nodeVm,
   timers: nodeTimers,
   perf_hooks: nodePerf,
   fs: fsStub,

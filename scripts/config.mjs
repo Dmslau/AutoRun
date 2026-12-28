@@ -56,6 +56,7 @@ export const CONFIG = {
   maxFilesPerRepo: num(process.env.MAX_FILES_PER_REPO, 30),
   maxCommitLookups: num(process.env.MAX_COMMIT_LOOKUPS, 2500),
   maxCandidates: num(process.env.MAX_CANDIDATES, 300),
+  collectConcurrency: num(process.env.COLLECT_CONCURRENCY, 8), // 单个仓库内并发查 commits?path 的路数
   targetCount: num(process.env.TARGET_COUNT, 10),
 
   // ── 文件体积过滤 ────────────────────────────────────────
@@ -70,6 +71,8 @@ export const CONFIG = {
   testTimeoutMs: num(process.env.TEST_TIMEOUT_MS, 9_000), // 单次 handler 调用上限
   retryTimeoutMs: num(process.env.RETRY_TIMEOUT_MS, 16_000), // 超时后重试一次，给冷启动的服务留时间
   probeTimeoutMs: 12_000, // 单条链接探测上限
+  minDurationSec: num(process.env.MIN_DURATION_SEC, 30), // 音频短于这个时长视为过期提示音/试听片段，判不通过
+  minAudioBytesFallback: 250_000, // 解析不出时长时，文件小于这个字节数也视为提示音
   candidateTimeoutMs: 35_000, // 单个候选整体测试上限
   testBudgetMs: num(process.env.TEST_BUDGET_MS, 20 * 60_000), // 整轮测试总预算，到点只跑完手上的
   maxPlatformsPerSource: 5, // 一个脚本最多测几个平台
