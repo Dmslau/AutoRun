@@ -52,7 +52,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_COUNT: ${{ github.event.inputs.target || '10' }}
           VERBOSE: ${{ github.event.inputs.verbose }}
-          TEST_CONCURRENCY: '24'
+          TEST_CONCURRENCY: '12'
           PLATFORM_CONCURRENCY: '4'
           DOWNLOAD_CONCURRENCY: '16'
           MAX_REPOS: '200'

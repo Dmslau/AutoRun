@@ -65,8 +65,9 @@ export const CONFIG = {
   maxFileBytes: 600_000,
 
   // ── 测试 ────────────────────────────────────────────────
-  // 构建机 CPU 富余，并发开大：候选级 24 路、单源内部平台级 4 路
-  testConcurrency: num(process.env.TEST_CONCURRENCY, 24),
+  // 候选级 12 路、单源内部平台级 4 路。
+  // 实测调到 24 路会把 runner 到各家音源接口的连接打满，超时/fetch failed 暴增、全员失败，别再加了。
+  testConcurrency: num(process.env.TEST_CONCURRENCY, 12),
   downloadConcurrency: num(process.env.DOWNLOAD_CONCURRENCY, 16), // 下载候选文件的并发
   platformConcurrency: num(process.env.PLATFORM_CONCURRENCY, 4),
   passPlatformsEnough: 2, // 已经有 2 个平台通过就不用再测剩下的平台
