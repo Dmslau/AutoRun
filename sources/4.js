@@ -1,4 +1,4 @@
-const FORCE_END = undefined
+const FORCE_END = 'mobile'
 
 const { EVENT_NAMES, request, on, send } = globalThis.lx
 
@@ -692,5 +692,5 @@ send(EVENT_NAMES.inited, { openDevTools: false, sources: sourceConfig })
 
 globalThis.__X = { CFG, CHAIN, getUrl, runLink, tryChain, pickUrl, health, sourceConfig, parseKuwoSearch, pickKuwoExact, toSecure }
 
-console.log(`${TAG} 1010\ud83c\udfb5\u97f3\u6e90 v2.1.0\uff08${IS_MOBILE ? '\u624b\u673a/TV\u7aef\u00b7\u65e0192k' : '\u684c\u9762\u7aef\u00b7\u542b192k'}\uff09\u5df2\u52a0\u8f7d \u2014\u2014 wy/tx/kw/kg/mg\uff0c\u5171 ` +
+console.log(`${TAG} 1010\ud83c\udfb5\u97f3\u6e90\uff08\u624b\u673a\u7248\uff09v2.1.0\uff08${IS_MOBILE ? '\u624b\u673a/TV\u7aef\u00b7\u65e0192k' : '\u684c\u9762\u7aef\u00b7\u542b192k'}\uff09\u5df2\u52a0\u8f7d \u2014\u2014 wy/tx/kw/kg/mg\uff0c\u5171 ` +
   Object.keys(CHAIN).map(p => p + ':' + CHAIN[p].length).join(' / '))
