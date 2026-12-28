@@ -56,7 +56,8 @@ export const CONFIG = {
   maxFilesPerRepo: num(process.env.MAX_FILES_PER_REPO, 30),
   maxCommitLookups: num(process.env.MAX_COMMIT_LOOKUPS, 2500),
   maxCandidates: num(process.env.MAX_CANDIDATES, 300),
-  collectConcurrency: num(process.env.COLLECT_CONCURRENCY, 8), // 单个仓库内并发查 commits?path 的路数
+  repoConcurrency: num(process.env.REPO_CONCURRENCY, 4), // 收集阶段同时处理几个仓库
+  collectConcurrency: num(process.env.COLLECT_CONCURRENCY, 16), // 单个仓库内并发查 commits?path 的路数（4×16=64）
   targetCount: num(process.env.TARGET_COUNT, 10),
 
   // ── 文件体积过滤 ────────────────────────────────────────
@@ -64,8 +65,9 @@ export const CONFIG = {
   maxFileBytes: 600_000,
 
   // ── 测试 ────────────────────────────────────────────────
-  // 构建机 CPU 富余，并发开大：候选级 12 路、单源内部平台级 4 路
-  testConcurrency: num(process.env.TEST_CONCURRENCY, 12),
+  // 构建机 CPU 富余，并发开大：候选级 24 路、单源内部平台级 4 路
+  testConcurrency: num(process.env.TEST_CONCURRENCY, 24),
+  downloadConcurrency: num(process.env.DOWNLOAD_CONCURRENCY, 16), // 下载候选文件的并发
   platformConcurrency: num(process.env.PLATFORM_CONCURRENCY, 4),
   passPlatformsEnough: 2, // 已经有 2 个平台通过就不用再测剩下的平台
   testTimeoutMs: num(process.env.TEST_TIMEOUT_MS, 9_000), // 单次 handler 调用上限

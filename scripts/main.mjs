@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 import { CONFIG } from './config.mjs'
 import { log } from './log.mjs'
-import { hasToken, apiRemaining } from './github.mjs'
+import { hasToken, apiRemaining, budgetLow } from './github.mjs'
 import { searchRepos, collectFromRepo, downloadSource } from './collect.mjs'
 import { parseMeta, looksLikeLxSource, identityOf } from './meta.mjs'
 import { dedupe } from './dedupe.mjs'
@@ -155,18 +155,33 @@ async function main () {
   if (!repos.length) throw new Error('一个仓库都没搜到，检查关键词或网络')
 
   log.step('2 / 收集半年内更新过的脚本文件')
-  const entries = []
   const state = { commitLookups: 0 }
-  for (const repo of repos.slice(0, CONFIG.maxRepos)) {
-    try {
-      const files = await collectFromRepo(repo, state)
-      entries.push(...files)
-      log.info(`${repo.full_name}（${repo.pushed_at?.slice(0, 10)}）：${files.length} 个文件`)
-    } catch (err) {
-      log.warn(`${repo.full_name} 收集失败：${err.message}`)
+  const reposToScan = repos.slice(0, CONFIG.maxRepos)
+  // 仓库之间并行（4 路，每路内部再 16 路查 commits），结果按原仓库顺序拼回去
+  const repoResults = new Array(reposToScan.length)
+  let repoCursor = 0
+  let collectedCount = 0
+  const collectWorker = async () => {
+    while (true) {
+      if (collectedCount >= LIMIT * 5) return
+      if (state.commitLookups >= CONFIG.maxCommitLookups || budgetLow()) return
+      const index = repoCursor++
+      if (index >= reposToScan.length) return
+      const repo = reposToScan[index]
+      try {
+        const files = await collectFromRepo(repo, state)
+        repoResults[index] = files
+        collectedCount += files.length
+        log.info(`${repo.full_name}（${repo.pushed_at?.slice(0, 10)}）：${files.length} 个文件`)
+      } catch (err) {
+        repoResults[index] = []
+        log.warn(`${repo.full_name} 收集失败：${err.message}`)
+      }
     }
-    if (entries.length >= LIMIT * 5) break
   }
+  const repoWorkers = Math.max(1, Math.min(CONFIG.repoConcurrency || 1, reposToScan.length || 1))
+  await Promise.all(Array.from({ length: repoWorkers }, collectWorker))
+  const entries = repoResults.flat().filter(Boolean)
   log.info(`共 ${entries.length} 个候选文件，查询提交记录 ${state.commitLookups} 次，剩余配额 ${apiRemaining() ?? '未知'}`)
   if (!entries.length) throw new Error('没有符合时效要求的文件')
 
@@ -176,7 +191,7 @@ async function main () {
   const downloaded = []
   let notSource = 0
   let broken = 0
-  await mapLimit(downloadQueue, 6, async (entry) => {
+  await mapLimit(downloadQueue, CONFIG.downloadConcurrency || 6, async (entry) => {
     try {
       const item = await downloadSource(entry)
       // 仓库里一大半 .js 是构建脚本/前端 demo/ESM 工具，先按内容特征剔掉
