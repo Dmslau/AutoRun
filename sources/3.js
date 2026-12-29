@@ -1,383 +1,424 @@
-;(function () {
-  'use strict'
-  const { EVENT_NAMES, on, send, request, utils } = globalThis.lx
-  const enc = encodeURIComponent
-  const names = { tx: 'QQ\u97f3\u4e50', wy: '\u7f51\u6613\u4e91\u97f3\u4e50', kw: '\u9177\u6211\u97f3\u4e50', kg: '\u9177\u72d7\u97f3\u4e50', mg: '\u54aa\u5495\u97f3\u4e50', qs: '\u6c7d\u6c34\u97f3\u4e50' }
-  const qqLevels = { '128k': 6, '320k': 8, flac: 10, flac24bit: 10, hires: 14, atmos: 13, atmos_plus: 16, master: 14 }
-  const rates = { '128k': 128, '320k': 320, flac: 740 }
-  const cache = new Map()
-  const pending = new Map()
-  const cooldown = new Map()
+'use strict';
 
-  function get(url, headers = {}) {
-    const timeout = url.startsWith(xhBase) ? 8500 : /vkeys\.cn|haitangw\./.test(url) ? 6000 : 4000
-    return new Promise((resolve, reject) => {
-      let cancel
-      const timer = setTimeout(() => {
-        reject(Error('\u8bf7\u6c42\u8d85\u65f6'))
-        if (typeof cancel === 'function') cancel()
-      }, timeout)
-      try {
-        cancel = request(url, { method: 'GET', headers, timeout }, (err, response, body) => {
-          clearTimeout(timer)
-          if (err || response?.statusCode >= 400) {
-            if (url.startsWith(xhBase) && [401, 403].includes(response?.statusCode)) cache.delete('xh-session')
-            return reject(Error('\u63a5\u53e3\u4e0d\u53ef\u7528'))
-          }
-          let data = response?.body ?? body
-          if (typeof data === 'string') {
-            try { data = JSON.parse(data) } catch {}
-          }
-          resolve(data)
-        })
-      } catch (err) {
-        clearTimeout(timer)
-        reject(err)
+const CONFIG = {
+  timeoutMs: 6500,
+  totalTimeoutMs: 30000,
+  cacheTtlMs: 180000,
+  cacheMaxSize: 150,
+  allowDowngrade: false,
+  verifyAudio: true,
+  debug: false,
+  qqCookie: '',
+  backends: { gd: true, xinghai: true, kuwoOfficial: true, wwwweb: true, qqOfficial: true, vkeys: true },
+};
+
+const { EVENT_NAMES, request, on, send, env } = globalThis.lx;
+const QUALITIES = {
+  wy: ['128k', '320k', 'flac', 'flac24bit'],
+  tx: ['128k', '320k', 'flac'],
+  kw: ['128k', '320k', 'flac'],
+  kg: ['128k', '320k', 'flac'],
+  mg: ['128k', '320k', 'flac'],
+};
+const NAMES = { wy: 'Netease', tx: 'QQ Music', kw: 'Kuwo', kg: 'Kugou', mg: 'Migu' };
+const cache = new Map();
+const inflight = new Map();
+const health = new Map();
+
+function log(message) {
+  if (CONFIG.debug) console.log('[Clear Music] ' + message);
+}
+
+function pick(info, fields, accept = () => true) {
+  for (const field of fields) {
+    for (const obj of [info, info.meta]) {
+      const value = obj && obj[field];
+      if ((typeof value === 'string' || typeof value === 'number') && String(value).trim() && accept(String(value).trim())) return String(value).trim();
+    }
+  }
+  return '';
+}
+
+function songId(source, info) {
+  if (source === 'tx') return pick(info, ['songmid', 'mid'], id => /^[A-Za-z0-9]{14}$/.test(id)) || pick(info, ['id', 'songId', 'songmid']);
+  if (source === 'kw') return pick(info, ['rid', 'musicrid', 'songmid', 'id', 'songId']).replace(/^MUSIC_/i, '');
+  if (source === 'kg') return pick(info, ['hash', 'FileHash', 'fileHash', 'songmid', 'id']);
+  if (source === 'mg') {
+    const id = pick(info, ['songmid', 'id', 'songId', 'musicId'], value => /^\d+$/.test(value));
+    if (id) return id;
+    throw new Error('Migu needs a numeric song id; copyrightId is a different identifier');
+  }
+  return pick(info, ['id', 'songId', 'songmid']);
+}
+
+function durationSeconds(info) {
+  const interval = pick(info, ['interval']);
+  if (/^\d+(?::\d{1,2}){1,2}$/.test(interval)) return interval.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
+  const value = interval || pick(info, ['dt', 'duration']);
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? (interval ? number : number / 1000) : null;
+}
+
+function urlValue(value) {
+  if (typeof value !== 'string') throw new Error('No playback URL');
+  const url = value.trim().replace(/^\/\//, 'https://');
+  const match = /^https?:\/\/([^/?#]+)(?:[/?#]|$)/i.exec(url);
+  if (!match || /[\s\x00-\x1f]/.test(url) || /@/.test(match[1])) throw new Error('Invalid playback URL');
+  const host = match[1].replace(/:\d+$/, '').toLowerCase();
+  if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.|\[)/.test(host) || /\.local$/.test(host)) throw new Error('Local playback address rejected');
+  return url;
+}
+
+function query(params) {
+  return Object.keys(params).filter(key => params[key] !== '' && params[key] != null)
+    .map(key => encodeURIComponent(key) + '=' + encodeURIComponent(String(params[key]))).join('&');
+}
+
+function bytesOf(response) {
+  let value = response.raw != null ? response.raw : response.body;
+  if (value && value.type === 'Buffer' && Array.isArray(value.data)) value = value.data;
+  if (Array.isArray(value)) return new Uint8Array(value);
+  if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (typeof ArrayBuffer !== 'undefined' && value instanceof ArrayBuffer) return new Uint8Array(value);
+  throw new Error('Host did not provide binary data; use a current LX version');
+}
+
+function textAt(bytes, offset, length) {
+  return Array.from(bytes.subarray(offset, offset + length), byte => String.fromCharCode(byte)).join('');
+}
+
+function numberAt(bytes, offset, length) {
+  let value = 0;
+  for (let i = offset; i < offset + length; i++) value = value * 256 + bytes[i];
+  return value;
+}
+
+function inspectFlac(bytes, media, base, start = 0, frameOnly = false) {
+  let position = start;
+  if (!frameOnly) {
+    while (true) {
+      if (position + 4 > bytes.length) return { skip: base + position, flacInfo: media, flacFrame: false };
+      const last = (bytes[position] & 128) !== 0;
+      const length = numberAt(bytes, position + 1, 3);
+      position += length + 4;
+      if (position + (last ? 16 : 4) > bytes.length) return { skip: base + position, flacInfo: media, flacFrame: last };
+      if (last) break;
+    }
+  }
+  const frame = bytes.subarray(position);
+  if (frame.length < 16 || frame[0] !== 255 || (frame[1] & 254) !== 248 || (frame[3] & 1) || (frame[3] >> 4) > 10) throw new Error('FLAC audio frame missing');
+  const block = frame[2] >> 4;
+  const rate = frame[2] & 15;
+  const depth = frame[3] >> 1 & 7;
+  if (!block || rate === 15 || depth === 3 || depth === 7) throw new Error('Invalid FLAC frame header');
+  let count = 1;
+  if (frame[4] & 128) {
+    count = 0;
+    for (let mask = 128; frame[4] & mask; mask >>= 1) count++;
+    if (count < 2 || count > 7) throw new Error('Invalid FLAC frame number');
+    for (let i = 1; i < count; i++) if ((frame[4 + i] & 192) !== 128) throw new Error('Invalid FLAC frame number');
+  }
+  const end = 4 + count + (block === 6 ? 1 : block === 7 ? 2 : 0) + (rate === 12 ? 1 : rate === 13 || rate === 14 ? 2 : 0);
+  let crc = 0;
+  for (let i = 0; i < end; i++) {
+    crc ^= frame[i];
+    for (let bit = 0; bit < 8; bit++) crc = (crc & 128 ? (crc << 1) ^ 7 : crc << 1) & 255;
+  }
+  if (crc !== frame[end]) throw new Error('Invalid FLAC frame checksum');
+  return media;
+}
+
+function inspectAudio(bytes) {
+  if (textAt(bytes, 0, 4) === 'fLaC' && bytes.length >= 42 && (bytes[4] & 127) === 0 && numberAt(bytes, 5, 3) === 34) {
+    const sampleRate = bytes[18] * 4096 + bytes[19] * 16 + (bytes[20] >> 4);
+    const channels = ((bytes[20] >> 1) & 7) + 1;
+    const bitDepth = ((bytes[20] & 1) << 4 | bytes[21] >> 4) + 1;
+    const samples = (bytes[21] & 15) * 4294967296 + numberAt(bytes, 22, 4);
+    if (sampleRate < 8000 || sampleRate > 768000 || bitDepth < 8 || bitDepth > 32) throw new Error('Invalid FLAC metadata');
+    if (!samples) throw new Error('FLAC duration is unavailable');
+    return inspectFlac(bytes, { format: 'flac', bitDepth, sampleRate, channels, duration: samples / sampleRate }, 0, 4);
+  }
+  let offset = 0;
+  if (textAt(bytes, 0, 3) === 'ID3' && bytes.length >= 10) {
+    offset = 10 + (bytes[6] & 127) * 2097152 + (bytes[7] & 127) * 16384 + (bytes[8] & 127) * 128 + (bytes[9] & 127);
+    if (bytes[3] === 4 && (bytes[5] & 16)) offset += 10;
+    if (offset + 4096 > bytes.length) return { skip: offset };
+  }
+  for (let i = offset; i + 4 < bytes.length; i++) {
+    if (bytes[i] !== 255 || (bytes[i + 1] & 224) !== 224) continue;
+    const version = bytes[i + 1] >> 3 & 3;
+    const layer = bytes[i + 1] >> 1 & 3;
+    const index = bytes[i + 2] >> 4;
+    const rate = bytes[i + 2] >> 2 & 3;
+    if (version === 1 || layer !== 1 || index === 0 || index === 15 || rate === 3) continue;
+    const bitrate = (version === 3 ? [0,32,40,48,56,64,80,96,112,128,160,192,224,256,320] : [0,8,16,24,32,40,48,56,64,80,96,112,128,144,160])[index];
+    const sampleRate = [44100,48000,32000][rate] / (version === 3 ? 1 : version === 2 ? 2 : 4);
+    const frameSize = Math.floor((version === 3 ? 144000 : 72000) * bitrate / sampleRate) + (bytes[i + 2] >> 1 & 1);
+    if (i + frameSize + 4 > bytes.length || bytes[i + frameSize] !== 255 || (bytes[i + frameSize + 1] & 224) !== 224) continue;
+    const channels = bytes[i + 3] >> 6 === 3 ? 1 : 2;
+    const sideInfo = version === 3 ? (channels === 1 ? 17 : 32) : (channels === 1 ? 9 : 17);
+    const xing = i + 4 + ((bytes[i + 1] & 1) ? 0 : 2) + sideInfo;
+    let duration = null;
+    let averageBitrate = bitrate;
+    let cbr = true;
+    let sampledFrames = 0;
+    let cursor = i;
+    while (cursor + 4 <= bytes.length) {
+      if (bytes[cursor] !== 255 || (bytes[cursor + 1] & 224) !== 224 || (bytes[cursor + 1] >> 3 & 3) !== version || (bytes[cursor + 1] >> 1 & 3) !== layer || (bytes[cursor + 2] >> 2 & 3) !== rate) break;
+      const nextIndex = bytes[cursor + 2] >> 4;
+      const nextBitrate = (version === 3 ? [0,32,40,48,56,64,80,96,112,128,160,192,224,256,320] : [0,8,16,24,32,40,48,56,64,80,96,112,128,144,160])[nextIndex];
+      if (!nextBitrate) break;
+      const size = Math.floor((version === 3 ? 144000 : 72000) * nextBitrate / sampleRate) + (bytes[cursor + 2] >> 1 & 1);
+      if (cursor + size > bytes.length) break;
+      if (nextBitrate !== bitrate) cbr = false;
+      sampledFrames++;
+      cursor += size;
+    }
+    if (xing + 12 <= bytes.length && ['Xing', 'Info'].includes(textAt(bytes, xing, 4))) {
+      const flags = numberAt(bytes, xing + 4, 4);
+      if (flags & 1) {
+        duration = numberAt(bytes, xing + 8, 4) * (version === 3 ? 1152 : 576) / sampleRate;
+        if ((flags & 2) && xing + 16 <= bytes.length && duration) averageBitrate = numberAt(bytes, xing + 12, 4) * 8 / duration / 1000;
       }
-    })
-  }
-
-  function audioResult(root, url) {
-    const data = root?.data
-    const parts = [data?.data, data, root, data?.extra, root?.extra].filter(Boolean)
-    url = url || parts.find(x => typeof x.url === 'string')?.url
-    const param = name => {
-      const match = typeof url === 'string' && url.match(new RegExp('[?&]' + name + '=([^&#]+)', 'i'))
-      if (!match) return ''
-      try { return decodeURIComponent(match[1]) } catch { return '' }
     }
-    const ekey = parts.map(x => x.ekey || x.eKey).find(x => typeof x === 'string' && x.trim()) || param('ekey')
-    const format = parts.find(x => typeof x.format === 'string' && x.format)?.format || param('format')
-    const protectedStream = parts.some(x => [1, '1', true, 'true'].includes(x.encrypted))
-    return { url, ekey, format, protectedStream }
-  }
-
-  function validate(value, q) {
-    const { url, ekey, format, protectedStream } = typeof value === 'string' ? audioResult(null, value) : value
-    if (typeof url !== 'string' || url.length > 2048 || !/^https?:\/\/[^\s/?#]+\/[^\s]+$/i.test(url)) throw Error('\u65e0\u64ad\u653e\u5730\u5740')
-    const ext = url.split(/[?#]/)[0].match(/\.([\w]+)$/)?.[1]?.toLowerCase() || ''
-    const declared = String(format || '').toLowerCase().replace(/^\./, '')
-    const encrypted = [ext, declared].find(f => /^(mflac0?|mgg[01]?|mmp[34]|qmc(flac|ogg|[023]))$/.test(f))
-    if (/^(jpg|jpeg|png|webp|gif|html?|json|lrc)$/.test(ext)) throw Error('\u975e\u97f3\u9891')
-    if (!q.endsWith('k') && [ext, declared].some(f => /^(mp3|aac|m4a|ogg|mgg[01]?|mmp[34]|qmcogg|wma|opus|mp4)$/.test(f))) throw Error('\u97f3\u8d28\u4e0d\u7b26')
-    const key = typeof ekey === 'string' ? ekey.trim() : ''
-    if ((encrypted || protectedStream) && key.length < 32) throw Error('\u52a0\u5bc6\u97f3\u9891\u7f3a\u5c11\u6709\u6548 ekey')
-    if (key.length >= 32) return { url, ekey: key, format: encrypted || declared || ext, quality: q }
-    return url
-  }
-
-  function cached(key, load) {
-    const hit = cache.get(key)
-    if (hit && hit.until > Date.now()) return hit.url
-    if (!pending.has(key)) {
-      const result = load().then(url => {
-        if (cache.size >= 160) cache.delete(cache.keys().next().value)
-        cache.set(key, { url, until: Date.now() + 120000 })
-        return url
-      }).finally(() => pending.delete(key))
-      pending.set(key, result)
+    const vbri = i + 36;
+    if (!duration && vbri + 18 <= bytes.length && textAt(bytes, vbri, 4) === 'VBRI') {
+      duration = numberAt(bytes, vbri + 14, 4) * (version === 3 ? 1152 : 576) / sampleRate;
+      if (duration) averageBitrate = numberAt(bytes, vbri + 10, 4) * 8 / duration / 1000;
     }
-    return pending.get(key)
+    if (!duration && !cbr) throw new Error('VBR bitrate and duration cannot be verified');
+    if (sampledFrames < 2) throw new Error('Too few complete MP3 frames');
+    return { format: 'mp3', bitrate, averageBitrate, sampleRate, channels, duration, cbr };
   }
+  throw new Error('Response is not a recognized MP3/FLAC stream');
+}
 
-  function qq(id, q, level = qqLevels[q]) {
-    return cached(JSON.stringify(['vkeys', id, level]), async () => {
-      const item = await qqUrl(id, q, level)
-      validate(item, q)
-      return item
-    })
+function http(url, options, job) {
+  return new Promise((resolve, reject) => {
+    const remaining = job.deadline - Date.now();
+    if (remaining <= 0) return reject(new Error('Total request deadline exceeded'));
+    let settled = false;
+    let cancel;
+    const timeout = Math.min(CONFIG.timeoutMs, remaining);
+    const deadline = Date.now() + timeout;
+    const stop = () => {
+      try { if (typeof cancel === 'function') cancel(); else if (cancel && typeof cancel.cancel === 'function') cancel.cancel(); } catch (_) {}
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      stop();
+      reject(Object.assign(new Error('Request timed out'), { transient: true }));
+    }, timeout);
+    try {
+      cancel = request(url, { method: 'GET', ...options, timeout, headers: { 'User-Agent': 'lx-\u006dusic-Mobile', ...(options.headers || {}) } }, (error, response, body) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (Date.now() >= deadline) { stop(); return reject(Object.assign(new Error('Request deadline exceeded'), { transient: true })); }
+        if (error) return reject(Object.assign(new Error('Network request failed'), { transient: true }));
+        if (!response) return reject(new Error('Empty response'));
+        const status = response.statusCode || response.status;
+        if (!(status >= 200 && status < 300)) return reject(Object.assign(new Error('HTTP ' + status), { transient: status === 429 || status >= 500 }));
+        const headers = {};
+        for (const key of Object.keys(response.headers || {})) headers[key.toLowerCase()] = response.headers[key];
+        resolve({ ...response, headers, statusCode: status, body: response.body != null ? response.body : body });
+      });
+    } catch (error) { settled = true; clearTimeout(timer); reject(new Error('Host request failed')); }
+  });
+}
+
+async function json(url, options, job) {
+  const response = await http(url, options || {}, job);
+  let data = response.body;
+  if (typeof data === 'string') {
+    try { data = JSON.parse(data); } catch (_) { throw new Error('Endpoint did not return JSON'); }
   }
-
-  async function qqUrl(id, q, level) {
-    const result = await get('https://api.vkeys.cn/music/tencent/song/link?mid=' + id + '&quality=' + level)
-    const data = result.data
-    if (data?.songMID && enc(data.songMID) !== id) throw Error('\u6b4c\u66f2\u4e0d\u7b26')
-    const kbps = parseInt(data?.kbps, 10)
-    if (kbps && kbps < (q === '128k' ? 110 : q === '320k' ? 270 : 330)) throw Error('\u7801\u7387\u504f\u4f4e')
-    return audioResult(result, data?.url || data?.link)
-  }
-
-  function normalize(value) {
-    return String(value || '').replace(/&amp;/g, '&').replace(/\s+/g, '').toLowerCase()
-  }
-
-  function matches(m, name, singer, seconds) {
-    const duration = /^\d+:\d+$/.test(m.interval) ? m.interval.split(':').reduce((a,b) => a * 60 + Number(b), 0) : 0
-    return normalize(name) === normalize(m.name) && normalize(singer) === normalize(m.singer) &&
-      (!duration || !seconds || Math.abs(duration - seconds) <= 5)
-  }
-
-  async function matchNetease(m) {
-    const query = '?type=1&limit=20&s=' + enc(m.name + ' ' + m.singer)
-    for (const path of ['get', 'get/web']) {
-      try {
-        const data = await get('https://music.163.com/api/search/' + path + query)
-        const hit = data.result.songs.find(x => matches(m, x.name, x.artists.map(a => a.name).join('\u3001'), x.duration / 1000))
-        if (hit?.id) return enc(hit.id)
-      } catch {}
+  if (!data || typeof data !== 'object') throw new Error('Invalid JSON response');
+  const item = Array.isArray(data.data) ? data.data[0] : data.data;
+  for (const value of [data, item].filter(Boolean)) {
+    if (value.isTrial === true || value.isTrial === 1) throw new Error('Preview response rejected');
+    for (const marker of [value.freeTrialInfo, value.trialInfo]) {
+      if (marker === true || marker === 1) throw new Error('Preview response rejected');
+      if (marker && typeof marker === 'object' && marker.isTrial !== false && marker.isTrial !== 0 && (marker.isTrial === true || Number(marker.end) > Number(marker.start || marker.begin || 0))) throw new Error('Preview response rejected');
     }
-    throw Error('\u7f51\u6613\u4e91\u65e0\u5339\u914d\u7248\u672c')
   }
+  return data;
+}
 
-  async function miguInfo(m) {
-    const id = m.copyrightId
-    if (!id || (m.name && m.singer)) return m
-    const data = await get('https://c.musicapp.migu.cn/MIGUM2.0/v1.0/content/resourceinfo.do?resourceType=2&copyrightId=' + enc(id))
-    const song = data.resource?.find(x => String(x.copyrightId) === String(id))
-    if (!song?.songName || !song.singer) throw Error('\u54aa\u5495\u6b4c\u66f2\u4fe1\u606f\u4e0d\u5b8c\u6574')
-    if ((m.name && normalize(m.name) !== normalize(song.songName)) ||
-        (m.singer && normalize(m.singer) !== normalize(song.singer))) throw Error('\u54aa\u5495\u6b4c\u66f2\u4fe1\u606f\u4e0d\u7b26')
-    return { ...m, name: song.songName, singer: song.singer }
+async function verify(url, quality, expectedDuration, job) {
+  if (!CONFIG.verifyAudio) return null;
+  
+  let offset = 0;
+  let media;
+  let continuation;
+  let totalBytes;
+  let audioOffset = 0;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const response = await http(url, { binary: true, headers: { Range: 'bytes=' + offset + '-' + (offset + 8191), 'Accept-Encoding': 'identity' } }, job);
+    const bytes = bytesOf(response);
+    if (response.statusCode === 206) {
+      const range = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(String(response.headers['content-range'] || ''));
+      if (!range || Number(range[1]) !== offset || Number(range[2]) - offset + 1 !== bytes.length) throw new Error('Invalid partial response');
+      totalBytes = range[3] === '*' ? null : Number(range[3]);
+    } else if (offset > 0 || bytes.length > 8192) throw new Error('Server ignored the audio range');
+    else totalBytes = bytes.length;
+    media = continuation && continuation.flacInfo ? inspectFlac(bytes, continuation.flacInfo, offset, 0, continuation.flacFrame) : inspectAudio(bytes);
+    if (!media.skip) break;
+    if (media.skip > 2 * 1024 * 1024) throw new Error('Audio metadata is too large');
+    continuation = media;
+    if (!media.flacInfo) audioOffset = media.skip;
+    offset = media.skip;
   }
-
-  async function matchKugou(m, q) {
-    const data = await get('https://songsearch.kugou.com/song_search_v2?page=1&pagesize=20&keyword=' + enc(m.name + ' ' + m.singer))
-    const hit = data.data.lists.find(x => matches(m, x.SongName, x.SingerName, x.Duration))
-    const field = { '128k': 'FileHash', '320k': 'HQFileHash', flac: 'SQFileHash' }[q]
-    if (!hit?.[field] || (m.hash && normalize(m.hash) !== normalize(hit.FileHash))) throw Error('\u9177\u72d7\u65e0\u5339\u914d\u7248\u672c')
-    return kugou({ _types: { [q]: { hash: hit[field] } } }, q)
+  if (!media || media.skip) throw new Error('Audio header unavailable');
+  if (media.format === 'mp3' && !media.duration) {
+    if (!media.cbr || !totalBytes || totalBytes <= audioOffset) throw new Error('MP3 duration is unavailable');
+    media.duration = (totalBytes - audioOffset) * 8 / media.averageBitrate / 1000;
+    media.estimatedDuration = true;
   }
+  if ((quality === 'flac' || quality === 'flac24bit') && media.format !== 'flac') throw new Error('Requested lossless but received lossy audio');
+  if (quality === 'flac24bit' && media.bitDepth < 24) throw new Error('Requested 24-bit but received lower bit depth');
+  const minimum = quality === '320k' ? 300 : 120;
+  if (media.format === 'mp3' && media.averageBitrate < minimum) throw new Error('Returned bitrate is below the requested quality');
+  if (expectedDuration && media.duration && Math.abs(media.duration - expectedDuration) > Math.max(5, expectedDuration * 0.05)) throw new Error('Audio duration differs from the selected song');
+  return media;
+}
 
-  async function matchQQ(m) {
-    if (!m.name || !m.singer) throw Error('\u7f3a\u5c11\u5339\u914d\u4fe1\u606f')
-    const data = await get('https://c.y.qq.com/soso/fcgi-bin/client_search_cp?format=json&p=1&n=10&w=' + enc(m.name + ' ' + m.singer))
-    const hit = data.data.song.list.find(x => matches(m, x.songname, x.singer.map(a => a.name).join('\u3001'), x.interval))
-    if (!hit?.songmid) throw Error('\u672a\u627e\u5230\u540c\u4e00\u7248\u672c')
-    return enc(hit.songmid)
-  }
-
-  async function luna(id, q, endpoint) {
-    const data = await get('https://beta-luna.douyin.com/luna/h5/' + endpoint + '?track_id=' + id + '&device_platform=web')
-    const player = (data.seo_track || data).track_player
-    const raw = player.video_model || player.videoModel
-    const model = typeof raw === 'string' ? JSON.parse(raw) : raw
-    const quality = q === '320k' ? 'highest' : 'higher'
-    const item = model.video_list.find(x => x.video_meta?.quality === quality)
-    return item?.main_url || item?.backup_url
-  }
-
-  async function kugou(m, q) {
-    const hash = m._types?.[q]?.hash || (q === '128k' ? m.hash : null)
-    if (!hash) throw Error('\u7f3a\u5c11\u5bf9\u5e94\u97f3\u8d28\u54c8\u5e0c')
-    const key = utils.crypto.md5(hash + 'kgcloudv2')
-    const data = await get('https://trackercdn.kugou.com/i/v2/?cdnBackup=1&behavior=download&pid=1&cmd=21&appid=1001&hash=' + enc(hash) + '&key=' + enc(key))
-    const urls = data.mp3Url || data.url || data.data?.url
-    return audioResult(data, Array.isArray(urls) ? urls[0] : urls)
-  }
-
-  const xhBase = 'https://yy.kxwa.top/lx/api/'
-  const xhHeaders = { 'User-Agent': 'lx-\u006dusic', 'X-Client': 'lx-\u006dusic-Mobile' }
-  const device = 'lx-online-' + Math.random().toString(36).slice(2, 12)
-
-  async function xinghai(source, m, q) {
-    const songmid = m.songmid || m.id || m.hash
-    const params = source === 'kg'
-      ? { source, quality: q, songmid, albumId: m.albumId || '', mainHash: m.hash || '' }
-      : { source, name: m.name || '', singer: m.singer || '', songmid, interval: m.interval || '', albumName: m.albumName || '', quality: q }
-    const hash = m._types?.[q]?.hash
-    if (source === 'kg' && hash) params.hash = hash
-    const query = Object.keys(params).map(k => k + '=' + enc(params[k])).join('&')
-    const token = await cached('xh-session', async () => {
-      const ticket = await get(xhBase + 'token.php?device_id=' + device, xhHeaders)
-      if (!ticket?.data?.token) throw Error('\u4f1a\u8bdd\u4e0d\u53ef\u7528')
-      return ticket.data.token
-    })
-    return cached('xh:' + query, async () => {
-      const result = await get(xhBase + '?' + query, { ...xhHeaders, 'X-Token': token })
-      if (result.code === 401 || result.code === 403) cache.delete('xh-session')
-      if (result.code !== 200 || (result.quality && result.quality !== q) || (source === 'kw' && q === 'hires' && result.quality !== q)) throw Error('\u672a\u53d6\u5f97\u6307\u5b9a\u97f3\u8d28')
-      const item = audioResult(result)
-      if (source === 'kw' && !item.ekey && item.url?.startsWith(xhBase + 'kwplay.php?') &&
-          (result.encrypted || item.format === 'mflac')) {
-        const header = await get(item.url, { Range: 'bytes=0-3' })
-        const magic = typeof header === 'string' ? header.slice(0, 4)
-          : String.fromCharCode(...new Uint8Array(header).slice(0, 4))
-        if (magic !== 'fLaC') throw Error('\u65e0\u6cd5\u786e\u8ba4\u4ee3\u7406\u97f3\u9891\u683c\u5f0f')
-        item.format = 'flac'
-        item.protectedStream = false
-      }
-      validate(item, q)
-      return item
-    })
-  }
-
-  async function originalTrack(id) {
-    const page = await get('https://beta-luna.douyin.com/luna/h5/seo_track?track_id=' + id + '&device_platform=web')
-    const vid = page.seo_track?.track?.vid
-    if (!vid) throw Error('\u6ca1\u6709\u6c7d\u6c34\u8d44\u6e90\u7f16\u53f7')
-    const ticket = await get('https://api-vehicle.volcengine.com/v1/video/url?video_id=' + enc(vid) + '&codec_type=6&format_type=0',
-      { 'User-Agent': 'okhttp/3.12.13', Accept: 'application/json' })
-    const data = ticket.data
-    const model = typeof data.video_model === 'string' ? JSON.parse(data.video_model) : data.video_model
-    const tracks = Object.values(model.video_list || {})
-    const urls = Object.values(data.video_list || {})
-    const index = tracks.findIndex(x => x.quality === 'original' && x.vtype === 'wav' && (!x.encryption_method || x.encryption_method === 'none'))
-    if (index < 0 || tracks.length !== urls.length) throw Error('\u6ca1\u6709\u539f\u59cb WAV')
-    return urls[index]?.main_url || urls[index]?.backup_url
-  }
-
-  async function miguNative(m, q) {
-    const song = m.songmid || m.songId
-    const tone = { '128k': 'PQ', '320k': 'HQ', flac: 'SQ' }[q]
-    const result = await get('https://app.c.nf.migu.cn/MIGUM2.0/strategy/listen-url/v2.4?netType=01&resourceType=2&songId=' + enc(song) + '&toneFlag=' + tone,
-      { 'User-Agent': 'okhttp/3.12.12', channel: '014000D' })
-    if (result.data?.audioFormatType !== tone) throw Error('\u54aa\u5495\u672a\u8fd4\u56de\u6307\u5b9a\u6863\u4f4d')
-    return audioResult(result)
-  }
-
-  const netease = {
-    official: async (id, q) => {
-      const result = await get('https://music.163.com/api/song/enhance/player/url?ids=%5B' + id + '%5D&br=' + rates[q] * 1000)
-      const row = result.data[0]
-      if (row.freeTrialInfo || row.br < rates[q] * 1000) throw Error('\u8bd5\u542c\u6216\u964d\u6863')
-      return audioResult(result, row.url)
+const BACKENDS = {
+  gd: {
+    sources: ['wy'],
+    async fetch(source, id, quality, info, job) {
+      const br = { '128k': 128, '320k': 320, flac: 740, flac24bit: 999 }[quality];
+      const data = await json('https://music-api.gdstudio.xyz/api.php?' + query({ types: 'url', source: 'netease', id, br }), {}, job);
+      return urlValue(data.url || (data.data && data.data.url));
     },
-    bai: async (id, q) => audioResult(await get('http://106.55.0.102/baimusic/musicurl.php?source=wy&musicId=' + id + '&quality=' + q)),
-    gd: async (id, q) => audioResult(await get('https://music-api.gdstudio.xyz/api.php?types=url&source=netease&id=' + id + '&br=' + rates[q])),
-    haitang: async id => audioResult(await get('https://musicapi.haitangw.net/music/wy_song_kw.php?id=' + id + '&level=lossless')),
-    bugpk: async id => audioResult(await get('https://api.bugpk.com/api/163_music?ids=' + id + '&level=standard&type=json')),
-    meting: (id, q) => 'https://api.qijieya.cn/meting/?server=netease&type=url&id=' + id + '&br=' + rates[q],
-    outer: id => 'https://music.163.com/song/media/outer/url?id=' + id + '.mp3'
-  }
-
-  const byQuality = {
-    '128k': ['official', 'gd', 'bai', 'bugpk', 'outer', 'meting'],
-    '320k': ['bai', 'official', 'gd', 'meting'],
-    flac: ['gd', 'bai', 'haitang']
-  }
-
-  function routes(source, m, q) {
-    const list = []
-    const add = (name, run) => list.push({ name, run })
-    const raw = m.songmid || m.trackId || m.songId || m.id
-    const id = enc(source === 'kw' ? String(raw || '').replace(/^MUSIC_/, '') : raw || '')
-    if (source === 'mg' && (m.songmid || m.songId)) add('miguNative', () => miguNative(m, q))
-    if (id && source === 'wy' && !rates[q]) {
-      const level = q === 'master' ? 'master' : 'atmos'
-      add('baiHD', () => netease.bai(id, level))
-      add('xinghai', () => xinghai(source, m, level))
-      return list
-    }
-    if (source === 'kg' && !rates[q]) {
-      const level = q === 'hires' || q === 'flac24bit' ? 'master' : q
-      if (m.hash) add('xinghai', () => xinghai(source, m, level))
-      return list
-    }
-    if (id && source === 'qs' && q === 'master') {
-      add('original', () => originalTrack(id))
-      return list
-    }
-    if (id && source === 'wy') {
-      for (const name of byQuality[q] || []) add(name, () => netease[name](id, q))
-    }
-    if (id && source === 'kw' && !rates[q]) {
-      add('xinghaiKw', () => xinghai('kw', { ...m, songmid: decodeURIComponent(id) }, q === 'flac24bit' ? 'hires' : q))
-      return list
-    }
-    if (id && source === 'kw') {
-      const br = { '128k': '128kmp3', '320k': '320kmp3', flac: '2000kflac' }[q]
-      const mobile = async url => {
-        const result = await get(url)
-        const data = result.data
-        if (data.rid && enc(String(data.rid).replace(/^MUSIC_/, '')) !== id) throw Error('\u6b4c\u66f2\u4e0d\u7b26')
-        if (!(Number(data.bitrate) >= (q === '128k' ? 120 : q === '320k' ? 280 : 400))) throw Error('\u7801\u7387\u504f\u4f4e')
-        return audioResult(result)
+  },
+  xinghai: {
+    sources: ['tx', 'kw', 'kg', 'mg'],
+    async fetch(source, id, quality, info, job) {
+      const params = { source: { tx: 'qq', kw: 'kw', kg: 'kg', mg: 'migu' }[source], songmid: source === 'kg' ? pick(info, ['songmid', 'id']) || id : id, quality };
+      if (source === 'kg') {
+        params.mainHash = id;
+        params.hash = info._types && info._types[quality] && info._types[quality].hash || id;
+        params.albumId = pick(info, ['albumId']);
+      } else {
+        params.name = pick(info, ['name', 'songname', 'songName']);
+        params.singer = pick(info, ['singer', 'artist']);
+        params.albumName = pick(info, ['albumName', 'album']);
+        params.interval = pick(info, ['interval']);
       }
-      add('jiakong', () => mobile('https://mobi.kuwo.cn/mobi.s?f=web&rid=' + id + '&br=' + br + '&source=jiakong&type=convert_url_with_sign&surl=1'))
-      add('kuwoMobile', () => mobile('https://nmobi.kuwo.cn/mobi.s?f=web&user=0&source=kwplayerhd_ar_6.6.6.6_tianbao_T1A_qirui.apk&type=convert_url_with_sign&rid=' + id + '&br=' + br))
-      add('kuwo', () => mobile('http://mobi.kuwo.cn/mobi.s?f=web&user=0&source=__8_tianbao_T1A_qirui.apk&type=convert_url_with_sign&rid=' + id + '&br=' + br))
-      if (q === 'flac') {
-        const lossless = async host => {
-          const result = await get('https://' + host + '/music/kw.php?type=json&id=' + id + '&level=lossless')
-          const data = result.data || result
-          if (data.rid && enc(String(data.rid).replace(/^MUSIC_/, '')) !== id) throw Error('\u6b4c\u66f2\u4e0d\u7b26')
-          const item = audioResult(result)
-          if (!item.ekey && !/\.flac(?:[?#]|$)/i.test(item.url) && item.format !== 'flac') throw Error('\u672a\u786e\u8ba4\u65e0\u635f\u683c\u5f0f')
-          return item
+      const data = await json('https://yy.zddyr.top/lx/api/?' + query(params), {}, job);
+      if (Number(data.code) !== 200) throw new Error('Backend did not resolve the song');
+      return urlValue(data.url);
+    },
+  },
+  kuwoOfficial: {
+    sources: ['kw'],
+    async fetch(source, id, quality, info, job) {
+      const br = { '128k': '128kmp3', '320k': '320kmp3', flac: '2000kflac' }[quality];
+      const data = await json('https://mobi.kuwo.cn/mobi.s?' + query({ f: 'web', rid: id, br, source: 'jiakong', type: 'convert_url_with_sign', surl: 1 }), {}, job);
+      return urlValue(data.data && (data.data.surl || data.data.url));
+    },
+  },
+  wwwweb: {
+    sources: ['wy'],
+    async fetch(source, id, quality, info, job) {
+      const data = await json('https://c.wwwweb.top/music/url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source, musicId: id, quality }) }, job);
+      if (Number(data.code) !== 200) throw new Error('Backend did not resolve the song');
+      return urlValue(data.url);
+    },
+  },
+  qqOfficial: {
+    sources: ['tx'],
+    async fetch(source, id, quality, info, job) {
+      if (!/^[A-Za-z0-9]{14}$/.test(id)) throw new Error('QQ needs songmid, not a numeric song id');
+      const cookie = CONFIG.qqCookie.trim();
+      const uinMatch = /(?:^|;\s*)(?:uin|qqmusic_uin)=o?(\d+)/.exec(cookie);
+      const uin = uinMatch ? uinMatch[1] : '0';
+      const mediaMid = pick(info, ['strMediaMid', 'mediaMid', 'media_mid']) || id;
+      const file = ({ '128k': 'M500', '320k': 'M800', flac: 'F000' }[quality]) + mediaMid + (quality === 'flac' ? '.flac' : '.mp3');
+      const guid = String(Date.now());
+      const payload = { comm: { uin: Number(uin), format: 'json', ct: 24, cv: 0 }, req_0: { module: 'vkey.GetVkeyServer', method: 'CgiGetVkey', param: { filename: [file], guid, songmid: [id], songtype: [0], uin, loginflag: cookie ? 1 : 0, platform: '20' } } };
+      const headers = { 'Content-Type': 'application/json', Referer: 'https://y.qq.com/' };
+      if (cookie) headers.Cookie = cookie;
+      const data = await json('https://u.y.qq.com/cgi-bin/musicu.fcg', { method: 'POST', headers, body: JSON.stringify(payload) }, job);
+      const result = data.req_0 && data.req_0.data;
+      const entry = result && result.midurlinfo && result.midurlinfo[0];
+      if (!entry || !entry.purl) throw new Error('QQ official returned no permitted stream');
+      return urlValue((result.sip && result.sip[0] || 'https://isure.stream.qqmusic.qq.com/') + entry.purl);
+    },
+  },
+  vkeys: {
+    sources: ['tx'],
+    async fetch(source, id, quality, info, job) {
+      if (!/^[A-Za-z0-9]{14}$/.test(id)) throw new Error('QQ needs a string songmid');
+      const data = await json('https://api.vkeys.cn/v2/music/tencent/geturl?' + query({ mid: id, quality: { '128k': 8, '320k': 9, flac: 10 }[quality] }), {}, job);
+      return urlValue(data.data && data.data.url || data.url);
+    },
+  },
+};
+const ORDER = { wy: ['gd', 'wwwweb'], tx: ['qqOfficial', 'xinghai', 'vkeys'], kw: ['xinghai', 'kuwoOfficial'], kg: ['xinghai'], mg: ['xinghai'] };
+
+async function resolveMusic(source, info, quality) {
+  if (!QUALITIES[source]) throw new Error('Unsupported music platform');
+  if (!info || typeof info !== 'object') throw new Error('Missing musicInfo');
+  if (!QUALITIES[source].includes(quality)) throw new Error('Unsupported quality');
+  const id = songId(source, info);
+  if (!id) throw new Error('Missing song identifier');
+  const expectedDuration = durationSeconds(info);
+  const hash = source === 'kg' && info._types && info._types[quality] && info._types[quality].hash || '';
+  const key = JSON.stringify([source, id, quality, hash, expectedDuration, pick(info, ['albumId'])]);
+  const cached = cache.get(key);
+  if (cached && cached.expires > Date.now()) {
+    cache.delete(key);
+    cache.set(key, cached);
+    return cached.url;
+  }
+  cache.delete(key);
+  if (inflight.has(key)) return inflight.get(key);
+  const operation = (async () => {
+    const job = { deadline: Date.now() + CONFIG.totalTimeoutMs };
+    const failures = [];
+    const chain = ['flac24bit', 'flac', '320k', '128k'];
+    const qualities = CONFIG.allowDowngrade ? chain.slice(chain.indexOf(quality)).filter(q => QUALITIES[source].includes(q)) : [quality];
+    for (const q of qualities) {
+      for (const name of ORDER[source]) {
+        if (!CONFIG.backends[name] || !BACKENDS[name].sources.includes(source)) continue;
+        const route = name + ':' + source + ':' + q;
+        const state = health.get(route);
+        if (state && state.until > Date.now()) { failures.push(name + ': temporarily cooling down'); continue; }
+        if (Date.now() >= job.deadline) throw new Error('Total request deadline exceeded');
+        try {
+          const url = await BACKENDS[name].fetch(source, id, q, info, job);
+          const media = await verify(url, q, expectedDuration, job);
+          if (Date.now() >= job.deadline) throw new Error('Total request deadline exceeded');
+          health.delete(route);
+          cache.set(key, { url, expires: Date.now() + CONFIG.cacheTtlMs });
+          if (cache.size > CONFIG.cacheMaxSize) cache.delete(cache.keys().next().value);
+          if (q !== quality) console.warn('[Clear Music] Explicit fallback: ' + quality + ' -> ' + q);
+          log(source + ' ' + q + ' via ' + name + (media ? ' (' + media.format + ')' : ' (unverified)'));
+          return url;
+        } catch (error) {
+          if (error.transient) {
+            const count = (state && state.count || 0) + 1;
+            health.set(route, { count, until: count >= 2 ? Date.now() + 20000 : 0 });
+          }
+          failures.push(name + ': ' + error.message);
+          log(source + ' ' + q + ' rejected ' + name + ': ' + error.message);
         }
-        add('haitangFlac', () => lossless('musicapi.haitangw.net'))
-        add('haitangMirrorFlac', () => lossless('music.haitangw.cc'))
-        add('xinghaiKw', () => xinghai('kw', { ...m, songmid: decodeURIComponent(id) }, q))
-      }
-      if (q === '128k') {
-        add('haitangMirror', async () => (await get('https://music.haitangw.cc/music/kw.php?type=json&id=' + id)).data.url)
-        add('nmobiBackup', () => mobile('http://nmobi.kuwo.cn/mobi.s?f=web&user=0&source=kwplayerhd_ar_6.6.6.6_tianbao_T1A_qirui.apk&type=convert_url_with_sign&rid=' + id + '&br=' + br))
-        add('kuwoAnti', async () => (await get('http://antiserver.kuwo.cn/anti.s?type=convert_url3&rid=MUSIC_' + id + '&format=mp3')).url)
-        if (m.name && m.singer) add('oiKuwo', async () => {
-          const query = enc(m.name + ' ' + m.singer)
-          const { data } = await get('https://oiapi.net/api/Kuwo?msg=' + query + '&n=1&br=7')
-          if (enc(String(data.rid).replace(/^MUSIC_/, '')) !== id || !matches(m, data.song, data.singer, Number(data.time))) throw Error('\u7248\u672c\u4e0d\u7b26')
-          if (Number(data.bitrate) < 120) throw Error('\u7801\u7387\u504f\u4f4e')
-          return data.url
-        })
-        add('haitangKw', async () => (await get('https://musicapi.haitangw.net/music/kw.php?type=json&id=' + id + '&level=standard')).data.url)
       }
     }
-    if (source === 'kg' && (m._types?.[q]?.hash || (q === '128k' && m.hash))) add('kugou', () => kugou(m, q))
-    if (source === 'qs' && id) {
-      for (const endpoint of ['track_v2', 'seo_track']) add(endpoint, () => luna(id, q, endpoint))
-      if (q === '128k') add('share', async () => {
-        const html = await get('https://music.douyin.com/qishui/share/track?track_id=' + id)
-        const raw = html.match(/_ROUTER_DATA\s*=\s*(\{[\s\S]*?\});/)
-        return JSON.parse(raw[1]).loaderData.track_page.audioWithLyricsOption.url
-      })
-    }
-    if (source === 'tx' && id) {
-      add('qq', () => qq(id, q))
-      if (q === '320k') add('qqOgg', () => qq(id, q, 9))
-    }
-    if (source !== 'tx' && source !== 'qs' && m.name && m.singer) {
-      let matched
-      const match = () => matched || (matched = matchQQ(m))
-      add('sameSong', async () => qq(await match(), q))
-      if (q === '320k') add('sameSongOgg', async () => qq(await match(), q, 9))
-    }
-    if (m.name && m.singer && rates[q] && source !== 'qs') {
-      if (source !== 'wy') {
-        let match
-        const wyId = () => match || (match = matchNetease(m))
-        for (const name of byQuality[q].slice(0, 2)) add('wy-' + name, async () => netease[name](await wyId(), q))
-      }
-      if (!m._types?.[q]?.hash && (source !== 'kg' || q !== '128k')) add('kgMatch', () => matchKugou(m, q))
-    }
-    return list
-  }
+    throw new Error('No verified ' + source + '/' + quality + ' stream. ' + failures.join('; '));
+  })();
+  inflight.set(key, operation);
+  try { return await operation; } finally { inflight.delete(key); }
+}
 
-  async function resolve(source, m, q) {
-    const key = source + ':' + q + ':'
-    const song = source === 'mg' ? await miguInfo(m) : m
-    const chain = routes(source, song, q)
-    const active = item => (cooldown.get(key + item.name) || 0) > Date.now()
-    chain.sort((a,b) => Number(active(a)) - Number(active(b)))
-    const deadline = Date.now() + 14000
-    for (const item of chain) {
-      if (Date.now() > deadline) break
-      try {
-        const url = validate(await item.run(), q)
-        cooldown.delete(key + item.name)
-        return url
-      } catch {
-        cooldown.set(key + item.name, Date.now() + 30000)
-      }
-    }
-    throw Error(names[source] + ' ' + q + ' \u65e0\u53ef\u7528\u94fe\u63a5')
-  }
+on(EVENT_NAMES.request, async ({ action, source, info } = {}) => {
+  if (action !== 'musicUrl') throw new Error('Only musicUrl is supported');
+  return resolveMusic(source, info && info.musicInfo, info && info.type);
+});
 
-  const sources = {}
-  for (const source of Object.keys(names)) {
-    const qualitys = source === 'qs' ? ['128k', '320k', 'master']
-      : source === 'tx' ? Object.keys(qqLevels)
-      : source === 'kw' ? [...Object.keys(rates), 'flac24bit', 'hires']
-      : ['wy', 'kg'].includes(source) ? [...Object.keys(rates), 'flac24bit', 'hires', 'atmos', 'master']
-      : Object.keys(rates)
-    sources[source] = { name: names[source], type: 'music', actions: ['musicUrl'], qualitys }
-  }
-  on(EVENT_NAMES.request, async ({ source, action, info }) => {
-    const q = info?.type || '320k'
-    if (action !== 'musicUrl' || !sources[source]?.qualitys?.includes(q)) throw Error('\u4e0d\u652f\u6301\u7684\u8bf7\u6c42')
-    const m = info.musicInfo || {}
-    const key = JSON.stringify([source,q,m.songmid,m.songId,m.id,m.hash,m.trackId,m.copyrightId,m.albumId,m.name,m.singer,m.interval,m._types?.[q]?.hash])
-    return cached(key, () => resolve(source, m, q))
-  })
-  send(EVENT_NAMES.inited, { status: true, sources })
-})()
+const sources = {};
+for (const source of Object.keys(QUALITIES)) sources[source] = { name: NAMES[source], type: 'music', actions: ['musicUrl'], qualitys: QUALITIES[source] };
+send(EVENT_NAMES.inited, { status: true, sources, ...(env === 'desktop' ? { openDevTools: false } : {}) });
