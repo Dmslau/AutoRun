@@ -81,6 +81,10 @@ function startServer () {
   }
   const server = http.createServer((req, res) => {
     const url = req.url || ''
+    if (url.startsWith('/stall')) {
+      // 接受连接但永不回包，用来验证沙箱 dispose 会销毁脚本留下的连接
+      return
+    }
     if (url.startsWith('/html')) {
       res.writeHead(200, { 'content-type': 'text/html' })
       res.end('<html>blocked</html>')
@@ -296,6 +300,50 @@ send(EVENT_NAMES.inited, { status: true, sources: { kw: { name: '模块源', qua
     } finally {
       runner.dispose()
     }
+  })
+
+  await check('沙箱：require("node:timers") 的定时器纳入管理，dispose 后清空', async () => {
+    const code = `
+const timers = require('node:timers')
+timers.setInterval(() => {}, 1000)
+const { EVENT_NAMES, on, send } = global.lx
+on(EVENT_NAMES.request, () => '${base}/ok/timer.mp3')
+send(EVENT_NAMES.inited, { status: true, sources: { kw: { name: '定时器源', qualitys: ['128k'] } } })
+`
+    const runner = new SourceRunner({ code, timeoutMs: 5000 })
+    try {
+      await runner.init()
+      assert.equal(runner.timers.size, 1)
+    } finally {
+      runner.dispose()
+    }
+    assert.equal(runner.timers.size, 0)
+  })
+
+  await check('沙箱：require("node:http") 留下的未完成请求会在 dispose 时销毁', async () => {
+    const code = `
+const http = require('node:http')
+http.get('${base}/stall', () => {})
+const { EVENT_NAMES, on, send } = global.lx
+on(EVENT_NAMES.request, () => '${base}/ok/http.mp3')
+send(EVENT_NAMES.inited, { status: true, sources: { kw: { name: '网络源', qualitys: ['128k'] } } })
+`
+    const runner = new SourceRunner({ code, timeoutMs: 5000 })
+    let req
+    let sock
+    try {
+      await runner.init()
+      req = [...runner.requests][0]
+      assert.ok(req, '应该记录到脚本发出的 http 请求')
+      if (!req.socket) await new Promise((resolve) => req.once('socket', resolve))
+      sock = req.socket
+      assert.ok(runner.sockets.has(sock), '应该记录到请求的 socket')
+      assert.equal(req.destroyed, false)
+    } finally {
+      runner.dispose()
+    }
+    assert.equal(req.destroyed, true)
+    assert.equal(sock.destroyed, true)
   })
 
   await check('内容过滤：脚本要通过，仓库里的 ESM/工具脚本要被挡掉', async () => {

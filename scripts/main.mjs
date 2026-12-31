@@ -305,9 +305,34 @@ async function main () {
 
 const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 
+// 第三方脚本可能留下沙箱管不到的真实句柄（极少数情况），
+// main() 跑完后等 stdout/stderr 刷干净就显式退出，别让进程被吊到 workflow 超时。
+function flushAndExit (code) {
+  let exited = false
+  const done = () => {
+    if (exited) return
+    exited = true
+    process.exit(code)
+  }
+  let pending = 2
+  const finish = () => { if (--pending <= 0) done() }
+  for (const stream of [process.stdout, process.stderr]) {
+    try {
+      if (stream.destroyed || stream.writableEnded) finish()
+      else stream.write('', finish)
+    } catch {
+      finish()
+    }
+  }
+  setTimeout(done, 300).unref()
+}
+
 if (invokedDirectly) {
-  main().catch((err) => {
-    log.error(err.stack || err.message)
-    process.exitCode = 1
-  })
+  main().then(
+    () => flushAndExit(process.exitCode ?? 0),
+    (err) => {
+      log.error(err.stack || err.message)
+      flushAndExit(1)
+    }
+  )
 }

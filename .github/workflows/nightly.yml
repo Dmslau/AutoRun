@@ -62,6 +62,8 @@ jobs:
           COLLECT_CONCURRENCY: '16'
           MAX_CANDIDATES: '300'
           TEST_BUDGET_MS: '1200000'
+        # 兜底：正常 3~6 分钟，真卡死也不要拖满 1 小时
+        timeout-minutes: 30
         run: node scripts/main.mjs
 
       - name: commit

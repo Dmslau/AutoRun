@@ -15,6 +15,7 @@ if (!globalThis.__lxwRejectionGuard) {
 const EVENT_NAMES = { request: 'request', inited: 'inited', updateAlert: 'updateAlert' }
 
 const SILENT = new Proxy({}, { get: () => () => {} })
+const noop = () => {}
 
 function aesAlgo (mode, key) {
   const text = String(mode || '').toLowerCase()
@@ -111,6 +112,9 @@ export class SourceRunner {
     this.handlers = []
     this.legacy = null
     this.timers = new Set()
+    this.requests = new Set()
+    this.sockets = new Set()
+    this.servers = new Set()
     this.sandbox = null
   }
 
@@ -183,6 +187,20 @@ export class SourceRunner {
       clearInterval(id)
     }
     this.timers.clear()
+    // 脚本通过 require('http') / net / timers 拿到的真实句柄不归上面的沙箱定时器管，
+    // 统一在收尾时销毁，否则残留的 socket / interval 会把 Node 进程吊住不退出。
+    for (const req of [...this.requests]) {
+      try { req.destroy() } catch {}
+    }
+    this.requests.clear()
+    for (const sock of [...this.sockets]) {
+      try { sock.destroy() } catch {}
+    }
+    this.sockets.clear()
+    for (const srv of [...this.servers]) {
+      try { srv.close() } catch {}
+    }
+    this.servers.clear()
   }
 
   #guessPlatform () {
@@ -197,8 +215,47 @@ export class SourceRunner {
     }
   }
 
+  #trackSocket (sock) {
+    if (!sock || typeof sock.on !== 'function') return sock
+    this.sockets.add(sock)
+    sock.on('error', noop)
+    sock.once('close', () => this.sockets.delete(sock))
+    return sock
+  }
+
+  #trackRequest (req) {
+    if (!req) return req
+    this.requests.add(req)
+    // 销毁时可能触发 error，挂个空监听免得把整个进程打崩
+    req.on('error', noop)
+    req.once('socket', (sock) => this.#trackSocket(sock))
+    req.once('close', () => this.requests.delete(req))
+    return req
+  }
+
+  #trackServer (srv) {
+    if (!srv) return srv
+    this.servers.add(srv)
+    srv.on('error', noop)
+    srv.on('connection', (sock) => this.#trackSocket(sock))
+    srv.once('close', () => this.servers.delete(srv))
+    return srv
+  }
+
   #createSandbox () {
     const self = this
+    const setTimeoutTracked = (fn, ms, ...args) => {
+      const id = setTimeout(fn, Math.min(Number(ms) || 0, 30_000), ...args)
+      self.timers.add(id)
+      return id
+    }
+    const clearTimeoutTracked = (id) => { clearTimeout(id); self.timers.delete(id) }
+    const setIntervalTracked = (fn, ms, ...args) => {
+      const id = setInterval(fn, Math.max(Number(ms) || 1000, 200), ...args)
+      self.timers.add(id)
+      return id
+    }
+    const clearIntervalTracked = (id) => { clearInterval(id); self.timers.delete(id) }
     const sandbox = {
       console: this.verbose ? console : SILENT,
       Buffer,
@@ -207,24 +264,73 @@ export class SourceRunner {
       TextEncoder,
       TextDecoder,
       AbortController,
-      require: pickRequire,
       module: { exports: {} },
       exports: null,
       process: { env: {}, platform: 'linux', version: process.version },
-      setTimeout: (fn, ms) => {
-        const id = setTimeout(fn, Math.min(Number(ms) || 0, 30_000))
-        self.timers.add(id)
-        return id
-      },
-      clearTimeout: (id) => { clearTimeout(id); self.timers.delete(id) },
-      setInterval: (fn, ms) => {
-        const id = setInterval(fn, Math.max(Number(ms) || 1000, 200))
-        self.timers.add(id)
-        return id
-      },
-      clearInterval: (id) => { clearInterval(id); self.timers.delete(id) },
+      setTimeout: setTimeoutTracked,
+      clearTimeout: clearTimeoutTracked,
+      setInterval: setIntervalTracked,
+      clearInterval: clearIntervalTracked,
       queueMicrotask
     }
+
+    // 包装真实网络/定时器模块：脚本通过 require 拿到的句柄也要能被 dispose 清掉
+    const timersBase = pickRequire('timers')
+    const timersShim = {
+      ...timersBase,
+      setTimeout: setTimeoutTracked,
+      clearTimeout: clearTimeoutTracked,
+      setInterval: setIntervalTracked,
+      clearInterval: clearIntervalTracked
+    }
+    if (timersBase.promises) {
+      const promisesShim = Object.create(timersBase.promises)
+      promisesShim.setTimeout = (ms = 0, value, options = {}) => new Promise((resolve, reject) => {
+        const signal = options?.signal
+        if (signal?.aborted) return reject(signal.reason || new Error('Aborted'))
+        let id = null
+        const onAbort = () => {
+          if (id !== null) clearTimeoutTracked(id)
+          reject(signal?.reason || new Error('Aborted'))
+        }
+        id = setTimeoutTracked(() => {
+          signal?.removeEventListener?.('abort', onAbort)
+          resolve(value)
+        }, ms)
+        signal?.addEventListener?.('abort', onAbort, { once: true })
+      })
+      timersShim.promises = promisesShim
+    }
+
+    const httpWrap = (mod) => {
+      const wrapped = Object.create(mod)
+      wrapped.request = (...args) => self.#trackRequest(mod.request(...args))
+      wrapped.get = (...args) => self.#trackRequest(mod.get(...args))
+      wrapped.createServer = (...args) => self.#trackServer(mod.createServer(...args))
+      return wrapped
+    }
+    const netWrap = (mod) => {
+      const wrapped = Object.create(mod)
+      const connect = (...args) => self.#trackSocket(mod.connect(...args))
+      wrapped.connect = connect
+      wrapped.createConnection = connect
+      wrapped.createServer = (...args) => self.#trackServer(mod.createServer(...args))
+      return wrapped
+    }
+    const wrappedModules = new Map()
+    const sandboxRequire = (name) => {
+      const key = String(name).replace(/^node:/, '')
+      if (key === 'timers') return timersShim
+      if (key === 'http' || key === 'https' || key === 'net' || key === 'tls') {
+        if (!wrappedModules.has(key)) {
+          const mod = pickRequire(name)
+          wrappedModules.set(key, key === 'http' || key === 'https' ? httpWrap(mod) : netWrap(mod))
+        }
+        return wrappedModules.get(key)
+      }
+      return pickRequire(name)
+    }
+    sandbox.require = sandboxRequire
     sandbox.exports = sandbox.module.exports
     return sandbox
   }
